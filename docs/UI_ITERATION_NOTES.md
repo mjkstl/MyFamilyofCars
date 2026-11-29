@@ -119,15 +119,40 @@ approached.)*
   - Possible next round (not done): open Edit already scrolled to the
     story box when coming from "Add the story".
 
+- **2026-11-29 (round 3) — FIX: beige blank screen in Expo Go after round 2**
+  (commit e8929a6). Metro bundled with no errors; the iPhone showed only
+  the paper background.
+  - **Root cause:** gestures made with RNGH 3's new hooks
+    (`usePinchGesture`) render through a NEW native view,
+    `RNGestureHandlerDetector` (see the package's
+    `v3/detectors/GestureDetector.tsx`: hook gestures → `NativeDetector`,
+    builder gestures → `LegacyGestureDetector`). Expo Go's built-in native
+    code could not draw it, and it failed silently. The browser build
+    never touches that native view, which is why the harness passed.
+  - **Fix:** `Gesture.Pinch()` builder — the same detector path
+    react-native-draggable-flatlist (Reorder Cars) already uses on
+    Malcolm's iPhone. Gesture built once (`useState` initialiser) and
+    reads the latest zoom through a ref updated in a layout effect. One
+    scoped lint exception (`react-hooks/refs`, with the reason inline).
+  - **Rule for later slices:** do NOT use RNGH 3 hook gestures
+    (`use*Gesture`) until a real Expo Go/dev build proves them; use
+    `Gesture.*()` builders.
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    59/59; web build 0; iOS bundle 0; harness pinch 44.8 → 78.4 → 28pt,
+    0 page errors at 390/320. **NOT verified:** Expo Go on the iPhone
+    (the failing environment) — strong evidence only (same path as the
+    working Reorder screen).
+
 - **2026-11-29 (later) — slice 3 round 2, from Malcolm's first iPhone look**
   at commit d3c0664. His notes: car icon OK; Add child sheet hidden by the
   keyboard; the tree should show the actual car pictures; "we must have
   the pinch zoom"; long-press edit and "Add child only under me" OK.
-  - **Pinch** with `usePinchGesture` from react-native-gesture-handler 3
-    (already installed, `GestureHandlerRootView` already in App.tsx — no
-    package change). Plain JS (`runOnJS`), scroll paused while two fingers
-    are down, focal-point maths in pure tested helpers (`focalScroll`,
-    `stepZoom`, `clampZoom`).
+  - **Pinch** with react-native-gesture-handler 3 (already installed,
+    `GestureHandlerRootView` already in App.tsx — no package change). Plain
+    JS (`runOnJS`), scroll paused while two fingers are down, focal-point
+    maths in pure tested helpers (`focalScroll`, `stepZoom`, `clampZoom`).
+    First built with the new `usePinchGesture` hook → beige blank screen in
+    Expo Go; see round 3.
   - **Photos:** 44×30 thumbnails, `contain` (bumper-to-bumper, item #1).
     Pale cars without a photo get a dark tile (silver-on-grey was
     invisible in the first try at 28×20, which was also too small).

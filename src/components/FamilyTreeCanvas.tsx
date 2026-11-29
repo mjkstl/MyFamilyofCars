@@ -12,7 +12,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { GestureDetector, usePinchGesture } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { TREE, type TreeLayout, type TreeNode } from '@/utils/familyTreeLayout';
 import { getColorHex, isLightHex, softTint } from '@/utils/carColors';
@@ -42,6 +42,14 @@ import type { Member } from '@/types/database';
  * MAX_ZOOM, keeping the spot between your fingers still. While the two
  * fingers are down, the scroll areas are paused so they don't fight the
  * pinch; one finger still drags.
+ *
+ * MUST be built with `Gesture.Pinch()`, NOT the newer `usePinchGesture`
+ * hook. Root cause of the beige blank screen in Expo Go (2026-11-29):
+ * hook-made gestures render through a new native view,
+ * `RNGestureHandlerDetector`, that Expo Go's built-in native code could
+ * not draw, and it failed silently. `Gesture.Pinch()` goes through the
+ * older detector, the same path react-native-draggable-flatlist (the
+ * Reorder Cars screen) already uses on Malcolm's iPhone.
  */
 
 export const ZOOM_LEVELS = [0.5, 0.65, 0.8, 1, 1.2, 1.4] as const;
@@ -350,15 +358,28 @@ export default function FamilyTreeCanvas({
     setZoom(newZ);
   };
 
-  const pinch = usePinchGesture({
-    runOnJS: true,
-    onActivate: () => {
-      pinchStart.current = z;
-      setPinching(true);
-    },
-    onUpdate: (e) => zoomAround(pinchStart.current * e.scale, e.focalX, e.focalY),
-    onFinalize: () => setPinching(false),
+  // Latest zoom + zoomAround for the pinch callbacks, refreshed after
+  // every render (refs must not be written during render).
+  const live = useRef({ z, zoomAround });
+  useLayoutEffect(() => {
+    live.current = { z, zoomAround };
   });
+  // Built once so the native gesture is not detached and re-attached on
+  // every render. runOnJS(true): plain JavaScript callbacks, no worklets.
+  // Lint exception (this one rule, this one line): the linter cannot see
+  // that the builder only STORES these callbacks; refs are read when the
+  // fingers move, never while rendering.
+  // eslint-disable-next-line react-hooks/refs
+  const [pinch] = useState(() =>
+    Gesture.Pinch()
+      .runOnJS(true)
+      .onStart(() => {
+        pinchStart.current = live.current.z;
+        setPinching(true);
+      })
+      .onUpdate((e) => live.current.zoomAround(pinchStart.current * e.scale, e.focalX, e.focalY))
+      .onFinalize(() => setPinching(false)),
+  );
 
   const step = (dir: 1 | -1) => zoomAround(stepZoom(z, dir), frame.width / 2, frame.height / 2);
   const canZoomIn = z < MAX_ZOOM - 0.001;
