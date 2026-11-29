@@ -81,6 +81,8 @@ def main():
     check("member cannot move themselves into another family", not ok, e)
 
     ok, o, e = q(A, f"select revoke_and_rotate_invite('{fam}')"); new_tok = o[0] if o else ""
+    check("member can reset the invite link (new 48-character token)", ok and len(new_tok) == 48 and new_tok != tok, e)
+    ok, o, e = q(B, f"select revoke_and_rotate_invite('{fam2}')"); check("non-member cannot reset another family's link", not ok, e)
     ok, o, e = q(C, f"select (join_family_with_invite('{tok}','Cee')).id"); check("old invite is refused after a reset", not ok, e)
     ok, o, e = q(C, f"select (join_family_with_invite('{new_tok}','Cee')).id"); check("new invite works after a reset", ok, e)
 

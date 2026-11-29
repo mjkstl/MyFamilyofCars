@@ -111,6 +111,10 @@ original request is lost.
       rule)*
   - [x] **Phase 2A — Family access lockdown: COMPLETE and verified
         live 2026-11-17** (migrations 0007 + 0008; see Session 3).
+    - [ ] **Follow-up found 2026-11-29 (Session 6): "Reset invite
+          link" fails on live** — `0009_fix_invite_rotation_search_path.sql`
+          written and passing locally (19/19); NOT yet applied to live
+          Supabase. Rotation was never checked live in Session 3.
     - [x] New migration `0007_secure_family_invite_access.sql`:
           - Drops the broad `"families can be found by invite code"`
             policy (`invite_code is not null` was true for every row —
@@ -241,6 +245,36 @@ original request is lost.
 
 *(Newest entry at the top. Each entry: date, what was completed/verified,
 what's next, anything discovered that changes the plan.)*
+
+- **Session 6 — 2026-11-29. Phase 2A follow-up: invite reset broken on
+  live (migration 0009).**
+  - **Found by Malcolm on his iPhone** (UI v2 slice 5 testing): Family
+    Tree → Invite → "Reset invite link" showed a red "[object Object]"
+    and no new link.
+  - **Root cause:** Supabase installs pgcrypto in schema `extensions`.
+    `revoke_and_rotate_invite()` (0007) is SECURITY DEFINER with
+    `search_path = public`, so `gen_random_bytes` is not found
+    ("function gen_random_bytes(integer) does not exist"). Backfill and
+    the column default in 0007 were fine (normal search_path). The
+    access tests missed it because `auth_stub.sql` put pgcrypto in
+    `public`; Session 3's live checks covered join/stranger, not reset.
+    (The "[object Object]" text is a separate UI bug — the Tree screen
+    printed the error object; fixed on the UI track, `ui/v2-redesign`.)
+  - **Fix:** `0009_fix_invite_rotation_search_path.sql` — re-creates the
+    same function with `search_path = public, extensions`. Additive, no
+    data/policy change, re-runnable. `auth_stub.sql` now mirrors
+    Supabase (pgcrypto in `extensions`, database search_path includes
+    it, API roles may use it); two checks added (member can reset →
+    48-char token; non-member cannot reset).
+  - **Verified locally (Postgres 16):** without 0009 → 16/19 (the exact
+    live error reproduced); with 0009 → 19/19; 0009 run twice → OK; old
+    test layout (pgcrypto in public) → 19/19.
+  - **NOT verified:** live Supabase. Malcolm runs a read-only check
+    (where pgcrypto lives), then 0009 in the SQL editor, then resets the
+    link on his phone and joins with the new link (old link must fail).
+  - Lesson: any SECURITY DEFINER function with a pinned search_path that
+    calls an extension function needs `extensions` in its search_path.
+    Checked: 0007's rotation function is the only one today.
 
 - **Session 5 — 2026-11-28. Phase 0 (Expo SDK 52 → 58) MERGED AND
   VERIFIED.**

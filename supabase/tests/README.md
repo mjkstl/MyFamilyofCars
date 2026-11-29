@@ -15,7 +15,8 @@ policy:
 4. Every line should start with `PASS`, ending with "N of N checks passed".
 
 `auth_stub.sql` is a minimal stand-in for Supabase's `auth` and `storage`
-schemas. It is for these tests only — never run it on the live project.
+schemas, and it puts pgcrypto in an `extensions` schema the way Supabase
+does (added 2026-11-29 after that difference hid a live bug — see 0009). It is for these tests only — never run it on the live project.
 
 Not covered here: photo storage rules (Phase 2B) and anything that needs
 the real Supabase Auth or Storage services.
