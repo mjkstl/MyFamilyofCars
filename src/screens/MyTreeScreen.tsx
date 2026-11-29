@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, FlatList, StyleSheet, Text, ActivityIndicator, SafeAreaView, Pressable, TextInput, Modal } from 'react-native';
+import { View, FlatList, StyleSheet, Text, ActivityIndicator, SafeAreaView, Pressable, TextInput, Modal, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -15,6 +15,8 @@ import AddFamilyMemberModal from '@/components/AddFamilyMemberModal';
 import AppLogoHeader from '@/components/AppLogoHeader';
 import HeaderAvatar from '@/components/HeaderAvatar';
 import CollectionCarRow from '@/components/CollectionCarRow';
+import FamilyTreeCanvas, { type MemberCarSummary } from '@/components/FamilyTreeCanvas';
+import { layoutFamilyTree } from '@/utils/familyTreeLayout';
 import ConfirmModal from '@/components/ConfirmModal';
 import type { TreeStackParamList, RootStackParamList } from '@/navigation/RootNavigator';
 import type { CarStatus, Member } from '@/types/database';
@@ -39,7 +41,16 @@ function describeError(err: unknown): string {
 export default function MyTreeScreen() {
   const navigation = useNavigation<Nav>();
   const { family, currentMember, rotateInvite } = useFamily();
-  const { members, loading, addMemberWithInference, updateMember } = useMembers(family?.id);
+  const { members, loading, addMemberWithInference, addChildMember, updateMember } = useMembers(family?.id);
+  // v2 slice 3: the tree canvas is the default view (approved design);
+  // "Members" is the old card grid + all-cars list, one tap away.
+  const [view, setView] = useState<'tree' | 'members'>('tree');
+  // On a 320pt phone the tree card is only ~350pt tall; the full banner
+  // (ghost circles + 2-line text) wrapped to ~110pt and hid the children
+  // row. Narrow screens get a one-line banner instead.
+  const narrow = useWindowDimensions().width < 360;
+  const [addChildFor, setAddChildFor] = useState<Member | null>(null);
+  const [savingChild, setSavingChild] = useState(false);
   const { cars: allCars, refresh: refreshCars } = useAllFamilyCars(family?.id);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [savingMember, setSavingMember] = useState(false);
@@ -77,6 +88,33 @@ export default function MyTreeScreen() {
   }, [allCars, search, statusFilter]);
 
   const carsByMember = (memberId: string) => allCars.filter((c) => c.member_id === memberId);
+
+  // Count + newest car colour per person, for the little car under each
+  // face on the tree. allCars arrives oldest-first, so the last one wins.
+  const carSummary = useMemo(() => {
+    const map = new Map<string, MemberCarSummary>();
+    for (const car of allCars) {
+      const prev = map.get(car.member_id);
+      map.set(car.member_id, { count: (prev?.count ?? 0) + 1, color: car.color ?? prev?.color ?? null });
+    }
+    return map;
+  }, [allCars]);
+  const summaryOf = (memberId: string): MemberCarSummary => carSummary.get(memberId) ?? { count: 0, color: null };
+
+  // Relationship words were typed by the family's creator, so the tree is
+  // drawn from their point of view. (The creator is always the first
+  // member; the user_id match is just the stricter check.)
+  const anchorId = members.find((m) => m.user_id && m.user_id === family?.created_by)?.id ?? members[0]?.id ?? null;
+  const treeLayout = useMemo(
+    () =>
+      layoutFamilyTree({
+        members,
+        anchorId,
+        addChildForId: currentMember?.id ?? null,
+        focusMemberId: currentMember?.id ?? null,
+      }),
+    [members, anchorId, currentMember?.id],
+  );
 
   // v2: Add Car is a root-level modal (also opened by the centre ＋),
   // no longer a tab. With no member it defaults to yourself.
@@ -163,7 +201,24 @@ export default function MyTreeScreen() {
     }
   };
 
-  if (loading) {
+  const handleAddChild = async (displayName: string, relationship: string) => {
+    if (!addChildFor) return;
+    setSavingChild(true);
+    try {
+      await addChildMember({ displayName, relationshipLabel: relationship, parentMemberId: addChildFor.id });
+      setAddChildFor(null);
+    } catch (err) {
+      setAddChildFor(null);
+      setScreenError(`Couldn’t add that family member: ${describeError(err)}`);
+    } finally {
+      setSavingChild(false);
+    }
+  };
+
+  // Only the FIRST load blanks the screen. useMembers sets `loading` on
+  // every refresh too (e.g. after adding someone); blanking then would
+  // unmount the tree and throw away the user's zoom and scroll position.
+  if (loading && members.length === 0) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -171,11 +226,18 @@ export default function MyTreeScreen() {
     );
   }
 
-  const memberCountLabel = `${members.length} ${members.length === 1 ? 'family member' : 'family members'}`;
+  const peopleLabel = `${members.length} ${members.length === 1 ? 'person' : 'people'}`;
   const carCountLabel = `${allCars.length} ${allCars.length === 1 ? 'car' : 'cars'}`;
+  const sinceYear = allCars.length ? Math.min(...allCars.map((c) => c.year).filter((y) => Number.isFinite(y))) : null;
+  const countsText = [peopleLabel, carCountLabel, sinceYear ? `since ${sinceYear}` : null].filter(Boolean).join(' · ');
 
-  const header = (
-    <View>
+  // Relatives on the tree who have not opened an invite yet (no sign-in
+  // attached to their row). Drives the banner on the canvas.
+  const notJoined = members.filter((m) => !m.user_id && m.id !== currentMember?.id).length;
+
+  // Fixed above both views: identity, any error, and the Tree/Members switch.
+  const topBar = (
+    <View style={styles.topBar}>
       {/* Identity strip: a small logo beside the family name, so the
           first screenful belongs to the family rather than to a 250px
           banner. */}
@@ -183,9 +245,7 @@ export default function MyTreeScreen() {
         <AppLogoHeader small />
         <View style={styles.identityText}>
           <Text style={styles.familyName} numberOfLines={2} accessibilityRole="header">{family?.name}</Text>
-          <Text style={styles.counts} accessibilityLabel={`${memberCountLabel} and ${carCountLabel}`}>
-            {memberCountLabel} · {carCountLabel}
-          </Text>
+          <Text style={styles.counts} numberOfLines={1}>{countsText}</Text>
         </View>
         {/* v2: your avatar opens Settings (was a gear icon). */}
         <HeaderAvatar />
@@ -200,6 +260,64 @@ export default function MyTreeScreen() {
         </View>
       ) : null}
 
+      <View style={styles.segment} accessibilityRole="tablist">
+        {(['tree', 'members'] as const).map((value) => {
+          const on = view === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => setView(value)}
+              style={[styles.segmentButton, on && styles.segmentButtonOn]}
+            >
+              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{value === 'tree' ? 'Tree' : 'Members'}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  // Pinned to the bottom of the tree card (mockup: navy card, gold button).
+  const treeBanner =
+    allCars.length === 0 ? (
+      <View style={[styles.banner, narrow && styles.bannerNarrow]}>
+        <View style={styles.bannerText}>
+          <Text style={styles.bannerTitle}>Start with one car</Text>
+          {narrow ? null : <Text style={styles.bannerBody}>Your first car, the family wagon — add one and the tree starts to grow.</Text>}
+        </View>
+        <Pressable accessibilityRole="button" style={styles.bannerButton} onPress={goToAddCar}>
+          <Text style={styles.bannerButtonText}>Add car</Text>
+        </Pressable>
+      </View>
+    ) : (
+      <View style={[styles.banner, narrow && styles.bannerNarrow]}>
+        {notJoined > 0 && !narrow ? (
+          <View style={styles.ghosts} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <View style={styles.ghost} />
+            {notJoined > 1 ? <View style={[styles.ghost, styles.ghostOverlap]} /> : null}
+          </View>
+        ) : null}
+        <View style={styles.bannerText}>
+          <Text style={styles.bannerTitle}>
+            {/* Short enough for 2 lines max at 320pt next to the button. */}
+            {notJoined > 0 ? `${notJoined} ${notJoined === 1 ? 'hasn’t' : 'haven’t'} joined yet` : 'Invite more family'}
+          </Text>
+          {narrow ? null : (
+            <Text style={styles.bannerBody}>
+              {notJoined > 0 ? 'Send a link so they can add their own cars' : 'Anyone with the link can add their cars'}
+            </Text>
+          )}
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Invite family" style={styles.bannerButton} onPress={openInvite}>
+          <Text style={styles.bannerButtonText}>Invite</Text>
+        </Pressable>
+      </View>
+    );
+
+  const header = (
+    <View>
       {/* One primary action (invite — the growth loop) and one secondary. */}
       <View style={styles.actionRow}>
         <Pressable accessibilityRole="button" style={[styles.actionButton, styles.actionPrimary]} onPress={openInvite}>
@@ -280,6 +398,22 @@ export default function MyTreeScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      {topBar}
+      {view === 'tree' ? (
+        <View style={styles.canvasWrap}>
+          <FamilyTreeCanvas
+            layout={treeLayout}
+            members={members}
+            summaryOf={summaryOf}
+            currentMemberId={currentMember?.id ?? null}
+            onOpenMember={(member) => navigation.navigate('MemberCarousel', { member })}
+            onEditMember={setEditingMember}
+            onAddChild={(parentId) => setAddChildFor(members.find((m) => m.id === parentId) ?? null)}
+            overlay={treeBanner}
+            overlaySpace={narrow ? 76 : 104}
+          />
+        </View>
+      ) : (
       <FlatList
         style={styles.listFrame}
         data={members}
@@ -301,6 +435,7 @@ export default function MyTreeScreen() {
           <Text style={styles.empty}>No family members yet — tap “Add member” above to add someone.</Text>
         }
       />
+      )}
 
       <MemberEditModal
         member={editingMember}
@@ -313,6 +448,14 @@ export default function MyTreeScreen() {
         saving={savingNewMember}
         onClose={() => setAddMemberOpen(false)}
         onSave={handleAddMember}
+      />
+      <AddFamilyMemberModal
+        visible={!!addChildFor}
+        saving={savingChild}
+        title={addChildFor ? `Add ${addChildFor.display_name}’s child` : 'Add a child'}
+        subtitle={addChildFor ? `They’ll appear under ${addChildFor.display_name} on the tree.` : undefined}
+        onClose={() => setAddChildFor(null)}
+        onSave={(name, relationship) => void handleAddChild(name, relationship)}
       />
 
       <Modal visible={inviteOpen} transparent animationType="fade" onRequestClose={() => setInviteOpen(false)}>
@@ -379,7 +522,47 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   // maxWidth keeps the layout phone-shaped on desktop web / tablets.
   listFrame: { width: '100%', maxWidth: 480, alignSelf: 'center' },
-  list: { padding: space.lg, paddingBottom: space.xxl },
+  list: { padding: space.lg, paddingTop: space.md, paddingBottom: space.xxl },
+  topBar: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.lg },
+  segment: { flexDirection: 'row', backgroundColor: colors.paperDeep, borderRadius: 14, padding: 4 },
+  segmentButton: { flex: 1, minHeight: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  segmentButtonOn: {
+    backgroundColor: colors.surface,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  segmentText: { fontSize: font.label, fontWeight: '600', color: colors.muted },
+  segmentTextOn: { fontWeight: '700', color: colors.ink },
+  canvasWrap: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', padding: space.lg, paddingTop: space.md, paddingBottom: space.md },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    backgroundColor: colors.primaryDark,
+    borderRadius: 18,
+    padding: 14,
+  },
+  bannerNarrow: { paddingVertical: 6, paddingLeft: 14, paddingRight: 6 },
+  ghosts: { flexDirection: 'row' },
+  ghost: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderStyle: 'dashed', borderColor: '#93C5FD' },
+  ghostOverlap: { marginLeft: -8 },
+  bannerText: { flex: 1 },
+  bannerTitle: { color: colors.white, fontWeight: '700', fontSize: font.label },
+  // #BFDBFE on navy #1E3A8A = 7.4:1.
+  bannerBody: { color: '#BFDBFE', fontSize: font.tiny, marginTop: 2, lineHeight: 16 },
+  bannerButton: {
+    minHeight: MIN_TAP,
+    paddingHorizontal: space.lg,
+    borderRadius: 22,
+    backgroundColor: colors.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // #451A03 on gold = 8.9:1.
+  bannerButtonText: { color: '#451A03', fontWeight: '800', fontSize: font.label },
   row: { justifyContent: 'space-between' },
 
   identityRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg },

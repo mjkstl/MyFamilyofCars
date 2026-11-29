@@ -82,6 +82,35 @@ export function useMembers(familyId: string | undefined) {
     [familyId, members, refresh]
   );
 
+  /**
+   * v2 slice 3 — the tree's "Add child" node. The person tapped is the
+   * parent, so the link is known for certain: saved straight into
+   * parent_member_id as a confirmed manual link (existing columns; no
+   * schema change).
+   */
+  const addChildMember = useCallback(
+    async (params: { displayName: string; relationshipLabel: string; parentMemberId: string }) => {
+      if (!familyId) throw new Error('No family loaded.');
+      if (!members.some((m) => m.id === params.parentMemberId)) throw new Error('That person is not in this family.');
+      const { data, error: err } = await supabase
+        .from('members')
+        .insert({
+          family_id: familyId,
+          display_name: params.displayName,
+          relationship: params.relationshipLabel || 'Child',
+          parent_member_id: params.parentMemberId,
+          parent_link_confidence: 'manual',
+          parent_link_confirmed: true,
+        })
+        .select()
+        .single();
+      if (err) throw err;
+      await refresh();
+      return data as Member;
+    },
+    [familyId, members, refresh]
+  );
+
   const confirmParentLink = useCallback(
     async (memberId: string, parentMemberId: string | null, confidence: ParentLinkConfidence) => {
       const { error: err } = await supabase
@@ -119,5 +148,5 @@ export function useMembers(familyId: string | undefined) {
     await refresh();
   }, [refresh]);
 
-  return { members, loading, error, refresh, addMemberWithInference, confirmParentLink, updateMember };
+  return { members, loading, error, refresh, addMemberWithInference, addChildMember, confirmParentLink, updateMember };
 }

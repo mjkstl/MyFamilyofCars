@@ -1,50 +1,113 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { colors } from '@/theme/tokens';
+import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 
-export default function AddFamilyMemberModal({
-  visible,
-  saving,
-  onClose,
-  onSave,
-}: {
+/**
+ * Bottom sheet for adding a person. Used by "Add member" (Members view)
+ * and, since v2 slice 3, by the tree's "Add child" node — which passes a
+ * title like "Add Malcolm's child".
+ * Colours moved to tokens in slice 3 (the Save button was the old teal).
+ */
+type Props = {
   visible: boolean;
   saving: boolean;
   onClose: () => void;
   onSave: (displayName: string, relationship: string) => void;
-}) {
-  const [displayName, setDisplayName] = useState('');
-  const [relationship, setRelationship] = useState('');
+  title?: string;
+  subtitle?: string;
+};
 
-  const close = () => {
-    setDisplayName('');
-    setRelationship('');
-    onClose();
-  };
-
+export default function AddFamilyMemberModal(props: Props) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-      <View style={styles.overlay}>
-        <View style={styles.card}>
-          <Text style={styles.title}>Add family member</Text>
-          <TextInput placeholderTextColor={colors.placeholder} accessibilityLabel="Family member name" style={styles.input} value={displayName} onChangeText={setDisplayName} placeholder="Name" />
-          <TextInput placeholderTextColor={colors.placeholder} accessibilityLabel="Relationship to family member" style={styles.input} value={relationship} onChangeText={setRelationship} placeholder="Relationship (optional)" />
-          <Pressable disabled={saving || !displayName.trim()} style={styles.save} onPress={() => onSave(displayName.trim(), relationship.trim())}>
-            {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Add member</Text>}
-          </Pressable>
-          <Pressable onPress={close}><Text style={styles.cancel}>Cancel</Text></Pressable>
-        </View>
-      </View>
+    <Modal visible={props.visible} transparent animationType="slide" onRequestClose={props.onClose}>
+      {/* The form only exists while the sheet is open, so every opening
+          starts empty. Before slice 3 a saved name stayed in the boxes
+          the next time the sheet opened (state was only cleared on
+          Cancel, not after a save). */}
+      {props.visible ? <MemberForm {...props} /> : null}
     </Modal>
   );
 }
 
+function MemberForm({ saving, onClose, onSave, title = 'Add family member', subtitle }: Props) {
+  const [displayName, setDisplayName] = useState('');
+  const [relationship, setRelationship] = useState('');
+  const close = onClose;
+  const canSave = !saving && !!displayName.trim();
+
+  return (
+      <View style={styles.overlay}>
+        <View style={styles.card} accessibilityViewIsModal>
+          <Text style={styles.title} accessibilityRole="header">{title}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          <TextInput
+            placeholderTextColor={colors.placeholder}
+            accessibilityLabel="Family member name"
+            style={styles.input}
+            value={displayName}
+            onChangeText={setDisplayName}
+            placeholder="Name"
+            autoFocus
+          />
+          <TextInput
+            placeholderTextColor={colors.placeholder}
+            accessibilityLabel="Relationship to you"
+            style={styles.input}
+            value={relationship}
+            onChangeText={setRelationship}
+            placeholder="Relationship, e.g. Son (optional)"
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSave }}
+            disabled={!canSave}
+            style={[styles.save, !canSave && styles.saveDisabled]}
+            onPress={() => onSave(displayName.trim(), relationship.trim())}
+          >
+            {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.saveText}>Add to the family</Text>}
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
-  card: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
-  title: { fontSize: 21, fontWeight: '800', color: '#0F172A', marginBottom: 14 },
-  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, padding: 12, marginTop: 10, fontSize: 16 },
-  save: { backgroundColor: '#0F766E', borderRadius: 10, padding: 14, alignItems: 'center', marginTop: 14 },
-  saveText: { color: '#fff', fontWeight: '800' },
-  cancel: { textAlign: 'center', color: '#64748B', marginTop: 14 },
+  overlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  card: {
+    backgroundColor: colors.paper,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: space.xl,
+    paddingBottom: space.xxl,
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+  },
+  title: { fontFamily: font.brandFamily, fontSize: font.title, color: colors.primaryDark },
+  subtitle: { fontSize: font.small, color: colors.muted, marginTop: space.xs, lineHeight: 18 },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    padding: space.md,
+    marginTop: space.md,
+    fontSize: font.body,
+    color: colors.ink,
+    backgroundColor: colors.surface,
+  },
+  save: {
+    minHeight: MIN_TAP + 4,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: space.lg,
+  },
+  saveDisabled: { opacity: 0.5 },
+  saveText: { color: colors.white, fontWeight: '800', fontSize: font.label },
+  cancel: { minHeight: MIN_TAP, alignItems: 'center', justifyContent: 'center', marginTop: space.xs },
+  cancelText: { color: colors.muted, fontWeight: '600', fontSize: font.label },
 });

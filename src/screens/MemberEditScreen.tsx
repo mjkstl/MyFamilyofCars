@@ -123,6 +123,56 @@ export default function MemberEditScreen({ route, navigation }: Props) {
 
   return (
     <View style={styles.screen}>
+      {/* Pager. Slice 3 (2026-11-29): a compact pill at the TOP of the
+          page instead of a full-width bar at the bottom. Root cause of
+          the 320pt squeeze: the old bar was its own ~69pt row (12pt
+          padding above and below 44pt buttons, plus a border) stacked on
+          top of the tab bar, so on a 568pt-tall phone the card was cut
+          off above Edit/Delete. The pill is 44pt and replaces the page's
+          top padding (net ~36pt instead of ~69pt), sits in the flow so
+          it never covers the card (a floating version was tried and hid
+          Edit/Delete), and keeps the tab bar's ＋ uncluttered. It still
+          only appears with 2+ cars; the tab bar's ＋ adds cars. */}
+      {hasSeveral ? (
+        <View style={styles.pillDock}>
+          <View style={styles.pill}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reorder cars"
+              style={styles.pillButton}
+              hitSlop={2}
+              onPress={() => navigation.navigate('ReorderCars', { member })}
+            >
+              <MaterialCommunityIcons name="swap-vertical" size={20} color={colors.primary} />
+            </Pressable>
+            <View style={styles.pillDivider} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous car"
+              accessibilityState={{ disabled: atFirst }}
+              style={[styles.pillButton, atFirst && styles.pagerArrowDisabled]}
+              onPress={() => goToPage(pageIndex - 1)}
+              disabled={atFirst}
+            >
+              <MaterialCommunityIcons name="chevron-left" size={26} color={atFirst ? colors.faint : colors.primary} />
+            </Pressable>
+            <Text style={styles.pagerText} accessibilityLabel={`Car ${pageIndex + 1} of ${cars.length}`}>
+              {pageIndex + 1} of {cars.length}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next car"
+              accessibilityState={{ disabled: atLast }}
+              style={[styles.pillButton, atLast && styles.pagerArrowDisabled]}
+              onPress={() => goToPage(pageIndex + 1)}
+              disabled={atLast}
+            >
+              <MaterialCommunityIcons name="chevron-right" size={26} color={atLast ? colors.faint : colors.primary} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       {hasCars ? (
         <FlatList
           ref={listRef}
@@ -142,7 +192,7 @@ export default function MemberEditScreen({ route, navigation }: Props) {
           renderItem={({ item }) => (
             // Each page scrolls vertically on its own, so a long story is
             // never cut off by the bottom bar on a small phone.
-            <ScrollView style={{ width: pageWidth }} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ width: pageWidth }} contentContainerStyle={[styles.page, hasSeveral && styles.pageWithPill]} showsVerticalScrollIndicator={false}>
               <CarCard
                 car={item}
                 fact={factsByCarId[item.id] ?? null}
@@ -166,62 +216,6 @@ export default function MemberEditScreen({ route, navigation }: Props) {
           </Pressable>
         </View>
       )}
-
-      {/* One bottom bar holds every control, in fixed places, instead of
-          arrows floating over the middle of the card. v2 (2026-11-28):
-          its own ＋ button is gone — the centre ＋ in the tab bar now adds
-          a car for the member on screen, and two ＋ buttons side by side
-          did the same thing. With one car there is nothing left to show
-          (no Reorder, no pager), so the bar only appears with 2+ cars. */}
-      {hasSeveral ? (
-        <View style={styles.bottomBar}>
-          <View style={styles.barSide}>
-            {hasSeveral ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Reorder cars"
-                style={styles.reorderButton}
-                onPress={() => navigation.navigate('ReorderCars', { member })}
-              >
-                <MaterialCommunityIcons name="swap-vertical" size={18} color={colors.primary} />
-                {/* On the narrowest phones (320pt) the word would collide
-                    with the pager, so the button falls back to its icon;
-                    the accessibility label still says "Reorder cars". */}
-                {pageWidth >= 360 ? <Text style={styles.reorderButtonText}>Reorder</Text> : null}
-              </Pressable>
-            ) : null}
-          </View>
-
-          {hasSeveral ? (
-            <View style={styles.pager}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Previous car"
-                style={[styles.pagerArrow, atFirst && styles.pagerArrowDisabled]}
-                onPress={() => goToPage(pageIndex - 1)}
-                disabled={atFirst}
-              >
-                <MaterialCommunityIcons name="chevron-left" size={26} color={atFirst ? colors.faint : colors.primary} />
-              </Pressable>
-              <Text style={styles.pagerText} accessibilityLabel={`Car ${pageIndex + 1} of ${cars.length}`}>
-                {pageIndex + 1} of {cars.length}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Next car"
-                style={[styles.pagerArrow, atLast && styles.pagerArrowDisabled]}
-                onPress={() => goToPage(pageIndex + 1)}
-                disabled={atLast}
-              >
-                <MaterialCommunityIcons name="chevron-right" size={26} color={atLast ? colors.faint : colors.primary} />
-              </Pressable>
-            </View>
-          ) : null}
-
-          {/* Empty right side keeps the pager centred. */}
-          <View style={[styles.barSide, styles.barSideRight]} />
-        </View>
-      ) : null}
 
       <ConfirmModal
         visible={!!deleteTarget}
@@ -260,32 +254,20 @@ const styles = StyleSheet.create({
     marginTop: space.lg,
   },
   emptyButtonText: { color: colors.white, fontWeight: '700', fontSize: font.label },
-  bottomBar: {
+  // The pill above already spaces the card from the header.
+  pageWithPill: { paddingTop: space.sm },
+  pillDock: { alignItems: 'center', paddingTop: space.xs },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
     backgroundColor: colors.surface,
-  },
-  barSide: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  barSideRight: { justifyContent: 'flex-end' },
-  reorderButton: {
-    minHeight: MIN_TAP,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: space.md,
-    minWidth: MIN_TAP,
-    justifyContent: 'center',
+    borderColor: colors.paperLine,
+    paddingHorizontal: space.xs,
   },
-  reorderButtonText: { color: colors.primary, fontWeight: '700', fontSize: font.small },
-  pager: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  pagerArrow: { width: MIN_TAP, height: MIN_TAP, borderRadius: MIN_TAP / 2, alignItems: 'center', justifyContent: 'center' },
+  pillButton: { width: MIN_TAP, height: MIN_TAP, borderRadius: MIN_TAP / 2, alignItems: 'center', justifyContent: 'center' },
+  pillDivider: { width: 1, height: 24, backgroundColor: colors.border, marginHorizontal: space.xs },
   pagerArrowDisabled: { opacity: 0.5 },
   pagerText: { color: colors.text, fontSize: font.label, fontWeight: '700', minWidth: 56, textAlign: 'center' },
 });

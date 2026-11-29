@@ -53,11 +53,13 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 11 | Brand | Logo's cartoon cars resembled Pixar's Cars characters | 🟢 Resolved | Replaced 2026-11-16 with an original mark (a road branching into a family tree); app icon, adaptive icon, splash and favicon added. |
 | 12 | All inputs | Placeholder text too faint on a real iPhone (first Expo Go test) | 🟡 In progress | 2026-11-17: new `colors.placeholder` (#64748B, 4.8:1) on all 19 inputs. Root cause: onboarding used the iOS default grey; other screens used `colors.faint` (2.6:1). Needs Malcolm's eye on the phone. |
 | 13 | Add / Edit car (`AddCarScreen.tsx`) | Malcolm, 2026-11-17 (Expo Go): Year and Make should be scroll lists; Trim should sit under Model with a list; Story should be below Fun fact; "How long was it in the family?" wrong for Currently driving; "See ones like it for sale" opened Google Shopping (parts) | 🟡 In progress | Done 2026-11-17 (decisions by Malcolm): slide-up list sheets (`PickerSheet.tsx`) for Year, Make (EPA brands for that year, 1984+; curated `classicMakes.ts` otherwise; "Not listed? Type it") and Trim (EPA engine/transmission options, typing fallback); Model now prefers EPA names so Trim can match; duration question follows status (hidden for Dream car); story after the extra details; Google "All" results. Rendered at 390/320 with faked Supabase+EPA responses. NOT checked: real EPA responses (sandbox has no network to it), whether EPA allows browser requests (web build falls back to typing if not), iPhone feel. |
-| 14 | v2 navigation shell (`RootNavigator.tsx`, `AppTabBar.tsx`, `HeaderAvatar.tsx`, `tokens.ts`, `fonts.ts`) | v2 slice 1 (approved design 2026-11-28): tabs Tree · centre ＋ · Our Story; avatar → Settings in every header; warm paper + Nunito display font | 🟡 In progress | Built 2026-11-28 on `ui/v2-redesign`. ＋ opens Add Car as a modal pre-filled with the member on screen (yourself elsewhere); old "Add Car" tab removed; Settings and Add Car moved to the root stack; Tree tab's duplicate native header removed. Rendered at 390/320 from the real web build (Supabase faked). Needs Malcolm's Expo Go check. |
-| 15 | Member car screen bottom bar (`MemberEditScreen.tsx`) | After slice 1 the screen showed TWO ＋ buttons (its own + the tab bar's), doing the same thing | 🟡 In progress | Root cause: the bar was designed (2026-11-16) when no global ＋ existed. Removed the screen's ＋; bar now only appears with 2+ cars (Reorder + pager). Open taste note for slice 3: at 320pt the pager bar + tab bar leave a short card area. |
-| 16 | Add Car (v2 slice 2: `AddCarScreen.tsx`, `useCarForm.ts`, `carForm/CarFormParts.tsx`) | Replace the one long Add form with the approved 4-step sheet: whose/status → Year/Make/Model/Trim → photo + colour → story. Pre-filled with the member on screen | 🟡 In progress | Built 2026-11-28. Live preview card on every step; each Year/Make/Model/Trim row opens a list and auto-advances to the next EMPTY row; "Type it in" for older/unlisted cars; Next is blocked only on step 2 (year/make/model). Rendered at 390/320 next to `hf-add-car`. Needs Malcolm's Expo Go check. |
-| 17 | Edit Car (same files) | One scrolling form, same 4 groups (mockup `hf-edit-car`): photo hero, Whose & what, The car, The story, Remove this car | 🟡 In progress | Built 2026-11-28. Edit pushes as a normal page ("‹ Back"); Add slides up as a sheet. Remove uses `ConfirmModal` (works on web). Same verification as #16. |
+| 14 | v2 navigation shell (`RootNavigator.tsx`, `AppTabBar.tsx`, `HeaderAvatar.tsx`, `tokens.ts`, `fonts.ts`) | v2 slice 1 (approved design 2026-11-28): tabs Tree · centre ＋ · Our Story; avatar → Settings in every header; warm paper + Nunito display font | 🟢 Resolved — verified on iPhone (Expo Go) 2026-11-29 | Built 2026-11-28 on `ui/v2-redesign`. ＋ opens Add Car as a modal pre-filled with the member on screen (yourself elsewhere); old "Add Car" tab removed; Settings and Add Car moved to the root stack; Tree tab's duplicate native header removed. Rendered at 390/320 from the real web build (Supabase faked). Needs Malcolm's Expo Go check. |
+| 15 | Member car screen bottom bar (`MemberEditScreen.tsx`) | After slice 1 the screen showed TWO ＋ buttons (its own + the tab bar's), doing the same thing | 🟢 Resolved — verified on iPhone 2026-11-29 | Root cause: the bar was designed (2026-11-16) when no global ＋ existed. Removed the screen's ＋; bar only appears with 2+ cars. The 320pt squeeze it left is row 20. |
+| 16 | Add Car (v2 slice 2: `AddCarScreen.tsx`, `useCarForm.ts`, `carForm/CarFormParts.tsx`) | Replace the one long Add form with the approved 4-step sheet: whose/status → Year/Make/Model/Trim → photo + colour → story. Pre-filled with the member on screen | 🟢 Resolved | Built 2026-11-28. Live preview card on every step; each Year/Make/Model/Trim row opens a list and auto-advances to the next EMPTY row; "Type it in" for older/unlisted cars; Next is blocked only on step 2 (year/make/model). Rendered at 390/320 next to `hf-add-car`. Verified on iPhone (Expo Go) 2026-11-29. |
+| 17 | Edit Car (same files) | One scrolling form, same 4 groups (mockup `hf-edit-car`): photo hero, Whose & what, The car, The story, Remove this car | 🟢 Resolved | Built 2026-11-28. Edit pushes as a normal page ("‹ Back"); Add slides up as a sheet. Remove uses `ConfirmModal` (works on web). Verified on iPhone (Expo Go) 2026-11-29. |
 | 18 | Navigation | Add/Edit car existed as 3 routes (root `AddCar` + `AddCarForMember` in each tab stack) | 🟢 Resolved | Root cause of ＋ vs. Edit behaving differently (modal vs. push, different titles). Now ONE root route `AddCar` `{member?, car?}`; presentation is chosen per call (`car` → card, else modal). typecheck/tests/web/iOS bundle pass. |
+| 19 | Family Tree (v2 slice 3: `MyTreeScreen.tsx`, `FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Replace the member card grid with the approved generations canvas (mockup `hf-tree`) + a Tree / Members switch | 🟡 In progress | Built 2026-11-29. Root cause found: `parent_member_id` is never filled in by the app (Add member sends no reference name), so the layout also places people by relationship word (Mom/Dad up a row, Son/Daughter down, etc.) relative to the family's creator, and pairs you+spouse and Mom+Dad as couples — display only, nothing written. A real `parent_member_id` always wins; the canvas's "Add child" node writes one (existing column, no migration). Zoom +/−, drag to pan, opens at the zoom that fits (never under 80% so names stay readable) centred on you. Members = the old grid + All cars. Needs Malcolm's Expo Go check. |
+| 20 | Member car screen pager at 320pt (`MemberEditScreen.tsx`) | At 320×568 the bottom pager bar + tab bar cut the car card off above Edit/Delete | 🟡 In progress | Root cause: the bar was its own ~69pt full-width row (12pt padding above/below 44pt buttons + border) stacked on the tab bar. Now a 44pt pill at the top of the page (Reorder · ‹ 1 of 5 ›), in the flow. A floating bottom pill was tried first and rejected: it covered Edit/Delete. Same change at 390pt (one behaviour, not two). Needs Malcolm's Expo Go check. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -67,6 +69,46 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-29 — v2 slice 3 built: Family Tree generations canvas +
+  Members switch, and the 320pt pager fix (branch `ui/v2-redesign`).**
+  Rows 19–20. Slices 1–2 marked verified (Malcolm's iPhone check,
+  2026-11-29: "all looks good"). No package or database changes (one new
+  image asset: `assets/tree-dots(@2x,@3x).png`, the dotted paper tile).
+  - **Root causes:** (1) `parent_member_id` is never set by the app, so a
+    tree built from it alone is one flat row → relationship-word layout
+    (row 19). (2) `useMembers` sets `loading` on every refresh, and the
+    screen blanked on it — after adding someone the tree would unmount
+    and lose zoom/scroll; now only the first load blanks. (3) The
+    Add-member sheet kept the last saved name in its boxes (state only
+    cleared on Cancel); it now remounts on every open. Its Save button
+    was still the old teal → tokens. (4) 320pt: invite banner wrapped to
+    ~110pt on a ~350pt card → one-line banner under 360pt wide. (5) Pager
+    bar, row 20.
+  - **Deviations from `hf-tree` (taste, flag for Malcolm):** car under
+    each name is the car ICON in the newest car's colour (mockup's SVG
+    car needs `react-native-svg`); banner copy "N haven't joined yet /
+    Send a link so they can add their own cars" (the mockup's "Their
+    cars are missing" is not always true); "Add child" appears under YOU
+    only; long-press a face to edit (Members view keeps the pencil);
+    couples come only from Wife/Husband/Spouse/Partner and Mom/Dad words;
+    zoom is +/− buttons + drag (no pinch — would need gesture code; the
+    hi-fi mockup shows buttons only). Members view is the existing grid,
+    not restyled.
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    55/55 (12 new: layout rules, cycles, bad links, Add child, opening
+    zoom); web build 0; iOS JS bundle 0. Headless Chrome at 390×844 and
+    320×568 with Supabase faked, 2 families (9 people/15 cars and a
+    brand-new 1-person family): tree, zoom out/in, Add child → saved with
+    `parent_member_id` = you, `parent_link_confidence` 'manual',
+    confirmed, and appears under you; tap a face → their cars; Members
+    switch; pager Next; 0 page errors.
+  - **NOT verified:** real iPhone — drag/pan feel inside the card,
+    long-press, the dotted tile on device, Nunito initials; live Supabase
+    insert of a child (RLS allows member inserts by family members, not
+    exercised live); how your REAL family's relationship words lay out.
+  - Known limit at 320×568: at the readable 80% zoom only ~2½ rows fit
+    above the banner; the third row is reached by scrolling the card.
 
 - **2026-11-28 (later) — v2 slice 2 built: Add Car 4-step sheet + Edit
   Car form, unified on root `AddCar` (branch `ui/v2-redesign`).** Rows
