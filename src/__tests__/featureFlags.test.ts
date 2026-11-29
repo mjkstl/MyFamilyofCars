@@ -9,6 +9,12 @@ describe('release guards', () => {
     expect(featureFlags.aiPhotoClassificationEnabled).toBe(false);
   });
 
+  it('keeps the "Secure your family" banner OFF until Phase 5 ships', () => {
+    // Showing it before email sign-in exists would offer an action that
+    // does nothing. Turn it on only as part of release-gate Phase 5.
+    expect(featureFlags.secureFamilyBannerEnabled).toBe(false);
+  });
+
   it('flags a placeholder support email consistently', () => {
     expect(SUPPORT_EMAIL_IS_PLACEHOLDER).toBe(SUPPORT_EMAIL.includes('NOT_SET'));
   });

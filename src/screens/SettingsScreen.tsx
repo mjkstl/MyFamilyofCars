@@ -1,24 +1,48 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Constants from 'expo-constants';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import { useFamily } from '@/hooks/useFamily';
 import { useMembers } from '@/hooks/useMembers';
-import { LEGAL, SUPPORT_EMAIL, SUPPORT_EMAIL_IS_PLACEHOLDER, supportMailto } from '@/config/legal';
-import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
+import { useCurrentFamily, useCurrentMember } from '@/navigation/CurrentMemberContext';
+import type { RootStackParamList } from '@/navigation/RootNavigator';
+import MembersSheet from '@/components/settings/MembersSheet';
+import { DeviceOnlyNote, ProfileCard, SecureFamilyBanner, SettingsGroup, SettingsRow } from '@/components/settings/SettingsParts';
+import { featureFlags } from '@/config/featureFlags';
+import { LEGAL, SUPPORT_EMAIL_IS_PLACEHOLDER, supportMailto } from '@/config/legal';
+import { fetchCurrentInviteToken } from '@/services/familyInvite';
+import { trackEvent } from '@/services/analytics';
+import { shareInvite } from '@/utils/inviteLink';
+import { colors, font, space, MIN_TAP } from '@/theme/tokens';
+import type { Member } from '@/types/database';
 
 /**
- * Settings — RELEASE-GATE TRACK, Phase 4 ("shell").
+ * Settings — v2 slice 5 look (mockup `hf-settings`), opened from the
+ * avatar in every tab header. Slides up as a modal with "Done".
  *
- * What is real today: support, legal links, the family member list, and
- * a data-deletion REQUEST (by email). What later phases replace:
- *   Phase 5 — "Account" becomes email sign-in / "Secure your family"
- *   Phase 6 — the deletion request becomes true in-app deletion
- *   Phase 7 — "Family members" gains Remove member
+ * Two tracks meet on this screen — keep them apart:
+ *   UI track (this slice): layout, colours, Members sheet, Invite share,
+ *     opening your / a relative's cars.
+ *   RELEASE-GATE track, Phase 4 shell — UNCHANGED here: support email
+ *     placeholder + its red warning, legal page links, and the email
+ *     REQUESTS for deletion / member removal / content reports.
+ *   Later release-gate phases replace pieces:
+ *     Phase 5 — "Secure your family" banner (built, hidden by flag)
+ *     Phase 6 — the deletion request becomes true in-app deletion
+ *     Phase 7 — member removal + reports become in-app actions
  * Nothing here pretends to do something it does not: every row either
- * works now or states plainly what the app does today.
+ * works now or says plainly what happens (e.g. "Opens an email").
  */
+
+/**
+ * Release-gate Phase 5 sets this to the "start email sign-in" action.
+ * Until then it is undefined, so the banner cannot render even if the
+ * flag were flipped by mistake (two locks, see featureFlags.ts).
+ */
+const startEmailSignIn: (() => void) | undefined = undefined;
+
 async function open(url: string) {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && !url.startsWith('mailto:')) {
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -27,60 +51,98 @@ async function open(url: string) {
   await Linking.openURL(url).catch(() => undefined);
 }
 
-function Row({
-  icon,
-  label,
-  detail,
-  onPress,
-  danger = false,
-}: {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  label: string;
-  detail?: string;
-  onPress?: () => void;
-  danger?: boolean;
-}) {
-  const tint = danger ? colors.danger : colors.primary;
-  return (
-    <Pressable
-      accessibilityRole={onPress ? 'button' : 'text'}
-      style={styles.row}
-      onPress={onPress}
-      disabled={!onPress}
-    >
-      <MaterialCommunityIcons name={icon} size={20} color={tint} />
-      <View style={styles.rowText}>
-        <Text style={[styles.rowLabel, danger && { color: colors.danger }]}>{label}</Text>
-        {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
-      </View>
-      {onPress ? <MaterialCommunityIcons name="chevron-right" size={20} color={colors.faint} /> : null}
-    </Pressable>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle} accessibilityRole="header">{title}</Text>
-      <View style={styles.card}>{children}</View>
-    </View>
-  );
-}
+type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
 export default function SettingsScreen() {
-  const { family, currentMember } = useFamily();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  // Context, not useFamily(): RootNavigator already holds both, and
+  // useFamily() would re-fetch from Supabase every time Settings opens.
+  const family = useCurrentFamily();
+  const currentMember = useCurrentMember();
   const { members } = useMembers(family?.id);
   const version = Constants.expoConfig?.version ?? '';
 
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [inviteNotice, setInviteNotice] = useState<Notice>(null);
+  // Member picked in the sheet, opened once the sheet has slid away.
+  const pendingMember = useRef<Member | null>(null);
+
+  const isOwner = !!family && !!currentMember?.user_id && currentMember.user_id === family.created_by;
+  const familyName = family?.name ?? '';
+
+  const close = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+  };
+
+  /** Settings sits above the tabs, so this closes Settings and shows
+   * that person's cars in the Family Tree tab (Tree home stays below it,
+   * so "‹ Back" returns to the tree). */
+  const openMemberCars = (member: Member) => {
+    navigation.navigate('MainTabs', {
+      screen: 'Tree',
+      params: { screen: 'MemberCarousel', params: { member }, initial: false },
+    });
+  };
+
+  // iOS can't start a navigation while a Modal is still sliding down
+  // (it can leave a frozen screen), so on iOS we wait for the sheet's
+  // onDismiss. Android and web have no such event and no such problem.
+  const pickMember = (member: Member) => {
+    setMembersOpen(false);
+    if (Platform.OS === 'ios') {
+      pendingMember.current = member;
+    } else {
+      openMemberCars(member);
+    }
+  };
+  const afterSheetDismiss = () => {
+    const member = pendingMember.current;
+    pendingMember.current = null;
+    if (member) openMemberCars(member);
+  };
+
+  const handleShareInvite = async () => {
+    if (!family || sharing) return;
+    setSharing(true);
+    setInviteNotice(null);
+    try {
+      const token = await fetchCurrentInviteToken(family.id);
+      void trackEvent('invite_opened', { source: 'settings' }, family.id).catch(() => undefined);
+      const result = await shareInvite(token);
+      if (result === 'copied') setInviteNotice({ kind: 'ok', text: 'Invite link copied — paste it into a message or email.' });
+    } catch {
+      setInviteNotice({ kind: 'error', text: 'Couldn’t get your invite link. Check your connection and try again.' });
+    } finally {
+      setSharing(false);
+    }
+  };
+
   const deletionBody =
     `Please delete my data from ${LEGAL.appName}.\n\n` +
-    `Family: ${family?.name ?? ''}\nMy name in the app: ${currentMember?.display_name ?? ''}\n` +
+    `Family: ${familyName}\nMy name in the app: ${currentMember?.display_name ?? ''}\n` +
     `Reference: ${currentMember?.id ?? ''}\n\n` +
     'Delete (choose one):\n[ ] Only my own entry and cars\n[ ] The whole family and everything in it (I created it)\n';
+
+  const showSecureBanner = featureFlags.secureFamilyBannerEnabled && !!startEmailSignIn;
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.header}>
+          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>Settings</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Done, close settings"
+            hitSlop={4}
+            onPress={close}
+            style={({ pressed }) => [styles.done, pressed && styles.pressed]}
+          >
+            <Text style={styles.doneText}>Done</Text>
+          </Pressable>
+        </View>
+
+        {/* Release-gate Phase 4 guard — text unchanged on purpose. */}
         {SUPPORT_EMAIL_IS_PLACEHOLDER ? (
           <View style={styles.warning} accessibilityRole="alert">
             <Text style={styles.warningText}>
@@ -89,79 +151,129 @@ export default function SettingsScreen() {
           </View>
         ) : null}
 
-        <Section title="Account">
-          <Row
-            icon="account-circle-outline"
-            label={currentMember?.display_name ?? 'You'}
-            detail="Signed in on this device only. There is no email or password yet, so removing the app or clearing its data removes your access to this family."
-          />
-        </Section>
+        <ProfileCard
+          name={currentMember?.display_name ?? 'You'}
+          subtitle={`${isOwner ? 'Owner' : 'Member'}${familyName ? ` · ${familyName}` : ''}`}
+          onPress={currentMember ? () => openMemberCars(currentMember) : undefined}
+        />
 
-        <Section title="Family members">
-          {members.map((m) => (
-            <Row key={m.id} icon="account-outline" label={m.display_name} detail={m.relationship ?? undefined} />
-          ))}
-          <Row
-            icon="account-remove-outline"
-            label="Ask us to remove a member"
-            detail="Opens an email to support"
-            onPress={() => void open(supportMailto(`Remove a member — ${family?.name ?? ''}`, `Family: ${family?.name ?? ''}\nMember to remove:\nReason:\n`))}
-          />
-        </Section>
+        {showSecureBanner && startEmailSignIn ? <SecureFamilyBanner onAddEmail={startEmailSignIn} /> : <DeviceOnlyNote />}
 
-        <Section title="Privacy & data">
-          <Row
-            icon="shield-lock-outline"
-            label="Your family is private"
-            detail="Only people who join with your invite can see it. Photos can be opened by anyone who has a photo's direct link."
+        <SettingsGroup title="Family">
+          <SettingsRow
+            label="Members"
+            value={members.length > 0 ? String(members.length) : undefined}
+            onPress={() => setMembersOpen(true)}
+            accessibilityHint="Shows everyone in your family"
           />
-          <Row icon="file-document-outline" label="Privacy Policy" onPress={() => void open(LEGAL.privacyUrl)} />
-          <Row
-            icon="trash-can-outline"
-            label="Request deletion of my data"
-            detail="Opens an email to support. We aim to finish within 30 days."
-            danger
-            onPress={() => void open(supportMailto(`Data deletion request — ${LEGAL.appName}`, deletionBody))}
+          <SettingsRow
+            label="Invite link"
+            actionLabel={sharing ? 'Getting link…' : 'Share'}
+            trailing="none"
+            onPress={() => void handleShareInvite()}
+            accessibilityHint="Opens the share sheet with your family's invite link"
           />
-        </Section>
+          <SettingsRow label="Family name" value={familyName} trailing="none" last />
+        </SettingsGroup>
+        {inviteNotice ? (
+          <Text
+            style={[styles.notice, inviteNotice.kind === 'error' && styles.noticeError]}
+            accessibilityRole="alert"
+          >
+            {inviteNotice.text}
+          </Text>
+        ) : null}
 
-        <Section title="Help">
-          <Row icon="lifebuoy" label="Support" detail={SUPPORT_EMAIL_IS_PLACEHOLDER ? undefined : SUPPORT_EMAIL} onPress={() => void open(LEGAL.supportUrl)} />
-          <Row
-            icon="flag-outline"
+        <SettingsGroup title="Privacy & help">
+          <SettingsRow label="Privacy Policy" trailing="external" onPress={() => void open(LEGAL.privacyUrl)} />
+          <SettingsRow label="Terms & community standards" trailing="external" onPress={() => void open(LEGAL.termsUrl)} />
+          <SettingsRow
             label="Report content"
-            detail="Opens an email to support"
-            onPress={() => void open(supportMailto(`Content report — ${family?.name ?? ''}`, 'What did you see, and where?\n\nCategory: inappropriate / harassment / copyright or privacy / other\n'))}
+            accessibilityHint="Opens an email to support"
+            onPress={() => void open(supportMailto(`Content report — ${familyName}`, 'What did you see, and where?\n\nCategory: inappropriate / harassment / copyright or privacy / other\n'))}
           />
-          <Row icon="file-certificate-outline" label="Terms of Use and community standards" onPress={() => void open(LEGAL.termsUrl)} />
-        </Section>
+          <SettingsRow label="Contact support" onPress={() => void open(LEGAL.supportUrl)} last />
+        </SettingsGroup>
+
+        {/* Kept from the Phase 4 shell: an honest line about photo links
+            until release-gate Phase 2B makes photos private. */}
+        <View style={styles.privacyLine}>
+          <MaterialCommunityIcons name="shield-lock-outline" size={16} color={colors.muted} style={styles.privacyIcon} />
+          <Text style={styles.privacyText}>
+            Your family is private. Only people who join with your invite can see it. Photos can be opened by anyone who has a photo’s direct link.
+          </Text>
+        </View>
+
+        {/* Pushes Delete to the bottom on tall phones; scrolls on short ones. */}
+        <View style={styles.spacer} />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Opens an email to support asking to delete your data"
+          onPress={() => void open(supportMailto(`Data deletion request — ${LEGAL.appName}`, deletionBody))}
+          style={({ pressed }) => [styles.delete, pressed && styles.pressed]}
+        >
+          <Text style={styles.deleteText}>Delete my account & data</Text>
+        </Pressable>
+        <Text style={styles.deleteNote}>Opens an email to support. We aim to finish within 30 days.</Text>
 
         <Text style={styles.version}>{LEGAL.appName}{version ? ` · version ${version}` : ''}</Text>
       </ScrollView>
+
+      <MembersSheet
+        visible={membersOpen}
+        members={members}
+        currentMemberId={currentMember?.id ?? null}
+        onClose={() => setMembersOpen(false)}
+        onOpenMember={pickMember}
+        onDismiss={afterSheetDismiss}
+        onRequestRemoval={() =>
+          void open(supportMailto(`Remove a member — ${familyName}`, `Family: ${familyName}\nMember to remove:\nReason:\n`))
+        }
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: space.lg, paddingBottom: space.xxl * 2 },
-  warning: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: radius.md, padding: space.md, marginBottom: space.lg },
-  warningText: { color: colors.danger, fontSize: font.small, lineHeight: 19 },
-  section: { marginBottom: space.xl },
-  sectionTitle: { fontSize: font.tiny, fontWeight: '800', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: space.sm },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  row: {
-    minHeight: MIN_TAP + 8,
-    flexDirection: 'row',
-    alignItems: 'center',
+  safe: { flex: 1, backgroundColor: colors.paper },
+  content: {
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    paddingHorizontal: space.xl,
+    paddingTop: space.lg,
+    paddingBottom: space.xxl,
     gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceAlt,
   },
-  rowText: { flex: 1 },
-  rowLabel: { fontSize: font.body, color: colors.ink, fontWeight: '600' },
-  rowDetail: { fontSize: font.small, color: colors.muted, marginTop: 2, lineHeight: 18 },
+  pressed: { opacity: 0.7 },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: MIN_TAP, gap: space.md },
+  title: { flex: 1, fontFamily: font.brandFamily, fontSize: 30, color: colors.primaryDark },
+  done: {
+    minHeight: 36,
+    paddingHorizontal: space.lg,
+    borderRadius: 18,
+    backgroundColor: colors.paperDeep,
+    justifyContent: 'center',
+  },
+  doneText: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  warning: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: 14, padding: space.md },
+  warningText: { color: colors.danger, fontSize: font.small, lineHeight: 19 },
+  notice: { fontSize: font.small, color: colors.success, fontWeight: '600', marginTop: -space.xs, marginLeft: space.xs, lineHeight: 18 },
+  noticeError: { color: colors.danger },
+  privacyLine: { flexDirection: 'row', gap: 6, paddingHorizontal: space.xs, marginTop: -space.xs },
+  privacyIcon: { marginTop: 1 },
+  privacyText: { flex: 1, fontSize: font.tiny, color: colors.muted, lineHeight: 17 },
+  spacer: { flexGrow: 1, minHeight: space.sm },
+  delete: {
+    minHeight: 48,
+    borderRadius: 16,
+    backgroundColor: colors.dangerSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteText: { fontSize: 15, fontWeight: '700', color: colors.danger },
+  deleteNote: { textAlign: 'center', fontSize: font.tiny, color: colors.muted, marginTop: -6 },
   version: { textAlign: 'center', color: colors.faint, fontSize: font.tiny },
 });

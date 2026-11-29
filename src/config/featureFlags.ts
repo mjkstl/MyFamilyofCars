@@ -16,4 +16,15 @@ export const featureFlags = {
    * App Store privacy labels first.
    */
   aiPhotoClassificationEnabled: false,
+
+  /**
+   * "Secure your family" banner on Settings (UI v2 slice 5, mockup
+   * hf-settings). UI is built (SettingsParts.SecureFamilyBanner) but
+   * there is nothing to sign in WITH until release-gate Phase 5 (email
+   * magic link + account claim) ships. Turn on only as part of Phase 5,
+   * together with wiring the banner's "Add email" action in
+   * SettingsScreen (`startEmailSignIn`). Both are required for it to
+   * appear, so flipping this alone still shows nothing.
+   */
+  secureFamilyBannerEnabled: false,
 } as const;

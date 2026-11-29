@@ -64,6 +64,9 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 22 | Our Story (v2 slice 4: `StorybookScreen.tsx`, `StoryTimelineParts.tsx`, `utils/storyTimeline.ts`) | Replace the "Arrange by" card feed (keepsake card on top) with the approved decade timeline, person filter chips, and the keepsake tile at the BOTTOM (mockup `hf-story`; Malcolm asked 2026-11-29) | 🟢 Resolved — verified on iPhone (Expo Go) 2026-11-29 | Built 2026-11-29. Oldest decade first; dream cars in a final "Someday" group (a wish, not a car the family had); cars with a story get the big photo card, the rest a compact row with "Add the story". Headline = years since the oldest real car · car count. Chips only when 2+ people have cars. Needs Malcolm's Expo Go check. |
 | 23 | Our Story → car screen (`MemberEditScreen.tsx`, route `MemberCarousel`) | Tapping a car on Our Story opened that person's FIRST car, not the one tapped (old screen did the same) | 🟢 Resolved — verified on iPhone (Expo Go) 2026-11-29 | Root cause: the route only took `member`. Added optional `carId` (no other caller changes); the screen jumps to it once, after the list loads. Harness: tapping the 2004 Accord now opens on "2 of 3". Needs Malcolm's iPhone check. |
 | 24 | Our Story — losing your place | Coming back from a car (or Edit) jumped the list back to the top | 🟢 Resolved — verified on iPhone (Expo Go) 2026-11-29 | Root cause: `useAllFamilyCars` sets `loading` on every refresh, the screen refreshes on every focus, and it replaced everything with a spinner each time (same pattern as slice 3's `useMembers`). Now only the first load shows the spinner. Harness: filter and scroll position kept after Back. |
+| 25 | Settings (v2 slice 5: `SettingsScreen.tsx`, `components/settings/SettingsParts.tsx`, `components/settings/MembersSheet.tsx`) | Restyle to the approved mockup `hf-settings`: Nunito title + Done, profile card, Family and Privacy & help groups, Delete button at the bottom; opened from the avatar | 🟡 Built 2026-11-29 — needs Malcolm's Expo Go check | Now slides up as a modal (`presentation: 'modal'`, own header) like Add Car. Kept everything the Phase 4 shell did: legal links, support page, report-content / remove-member / deletion EMAIL requests, the red placeholder-email warning and the "photos can be opened by anyone with the link" line (texts unchanged). The inline member list moved into a Members sheet (tap a person → their cars). New: Invite link · Share (same message as the Tree's invite sheet). Profile card → your own cars. "Secure your family" banner built but hidden (two locks: `featureFlags.secureFamilyBannerEnabled` = false AND no add-email action until Phase 5); while hidden, the old "Signed in on this device only…" text sits in its place. Rendered at 390/320 next to the mockup with Supabase faked. |
+| 26 | Settings → Invite link (`services/familyInvite.ts`) | Root cause found while adding Share: RootNavigator's family copy keeps the OLD invite token after "Reset invite link" on the Tree (only the Tree screen's own `useFamily()` learns the new one), so sharing from Settings with it would send a dead link | 🟢 Resolved (harness) | Settings reads the live `invite_token` from the server on tap (one small read; members may read their family under RLS 0007). 3 unit tests. Harness: server token changed after start-up → the copied link carried the NEW token. Also: Settings no longer calls `useFamily()` (it re-fetched the family every time Settings opened); it uses the context like every other v2 screen. |
+| 27 | Settings — Family name row | Mockup shows "Family name ›" (rename) | 🔴 Open (deliberately not built) | Shown read-only. Renaming would need the family held in ONE shared place: today RootNavigator, the Tree screen and Settings each keep their own copy, so a rename would show the old name elsewhere until restart (same root cause as row 26). Do it as its own small slice: lift the family into a context with an update function. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -73,6 +76,37 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-29 (night) — v2 slice 5 built: Settings restyle (mockup
+  `hf-settings`).** UI track only. Rows 25–27.
+  - **Kept (nothing dropped functionally):** Privacy Policy, Terms, Contact
+    support (support page), Report content (email), Ask us to remove a
+    member (email, now inside the Members sheet), Delete my account & data
+    (still an email REQUEST, labelled "Opens an email to support…"), the
+    red placeholder-email warning, the photo-link honesty line, version.
+  - **Visual only, removed:** leading icons on rows; the member list on the
+    main page (moved to the sheet); the support email shown under
+    "Support" (only ever appeared once a real address is set — the
+    support page shows it).
+  - **Release-gate items NOT touched:** `src/config/legal.ts` placeholder,
+    legal page text (Phase 4); banner wiring (Phase 5); in-app deletion
+    (Phase 6); in-app reports / member removal (Phase 7).
+  - **Taste calls:** initials only on the profile card (matches the header
+    avatar; a member photo is not shown); rows 48pt tall (mockup ~46) for
+    the 44pt tap minimum; Family name read-only (row 27); the "device
+    only" note uses warm grey, not the banner's amber, so it does not read
+    as a call to action.
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    78/78 (4 new); web build 0; iOS JS bundle 0. Headless Chrome at
+    390×844 and 320×568, Supabase faked: open from avatar; Members sheet;
+    tap Aunt Kate → her cars in the Tree tab; Share → link with the live
+    token; Done closes; 0 page errors. Banner checked in a throwaway
+    build with both locks opened (not committed).
+  - **NOT verified (iPhone only):** modal slide-up + swipe-down to close;
+    the iOS share sheet; mailto opening Mail; Safari for legal pages;
+    tapping a person in the Members sheet on iOS (navigation waits for the
+    sheet's `onDismiss` — iOS-only code path, the browser can't run it);
+    Nunito on device; live Supabase read of `invite_token`.
 
 - **2026-11-29 (evening) — Slice 4 + round 3 verified on iPhone (Expo Go).**
   Malcolm checked commit e786dee: "all good". Our Story: decades oldest

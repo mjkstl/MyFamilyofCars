@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, View, StyleSheet } from 'react-native';
-import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef, type NavigatorScreenParams } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 
@@ -42,8 +42,16 @@ export type StoryStackParamList = {
 //                 ＋ in the tab bar → { member? } (absent → yourself),
 //                 a car's Edit link → { member, car } (edit mode).
 //                 Adding slides up as a sheet; editing pushes a page.
+// Tab routes. Typed so Settings (a root screen) can open a member's cars
+// inside the Tree tab: navigate('MainTabs', { screen: 'Tree', params:
+// { screen: 'MemberCarousel', params: { member } } }).
+export type MainTabParamList = {
+  Tree: NavigatorScreenParams<TreeStackParamList> | undefined;
+  Story: NavigatorScreenParams<StoryStackParamList> | undefined;
+};
+
 export type RootStackParamList = {
-  MainTabs: undefined;
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   ReorderCars: { member: Member };
   Settings: undefined;
   AddCar: { member?: Member; car?: Car } | undefined;
@@ -163,9 +171,11 @@ export default function RootNavigator() {
           <RootStack.Screen
             name="Settings"
             component={SettingsScreen}
+            // v2 slice 5 (mockup hf-settings): slides up as a sheet and
+            // draws its own "Settings" title + Done pill, like Add Car.
             // No avatar on Settings itself — it would open the screen
             // you are already on.
-            options={{ ...stackHeader, headerShown: true, title: 'Settings', headerRight: undefined }}
+            options={{ presentation: 'modal', headerShown: false, title: 'Settings' }}
           />
           <RootStack.Screen
             name="AddCar"

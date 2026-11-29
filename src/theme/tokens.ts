@@ -22,6 +22,8 @@ export const colors = {
   primarySoft: '#DBEAFE',
   accent: '#B45309',
   accentSoft: '#FEF3C7',
+  // Body text on accentSoft (Settings "Secure your family" banner). 7.1:1.
+  accentInk: '#92400E',
   gold: '#F5B301',
   // Text on gold (avatar initials, Invite button). #78350F on #F5B301 = 5.9:1.
   goldInk: '#78350F',
