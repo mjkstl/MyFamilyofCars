@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { Member, ParentLinkConfidence } from '@/types/database';
 import { inferParentLink } from '@/utils/relationshipInference';
+import { placementPatch, type PlacementChoice } from '@/utils/onboarding';
 
 export function useMembers(familyId: string | undefined) {
   const [members, setMembers] = useState<Member[]>([]);
@@ -127,6 +128,24 @@ export function useMembers(familyId: string | undefined) {
     [refresh]
   );
 
+  /**
+   * v2 slice 6 — a joiner's "where do you fit?" answer. Updates ONLY the
+   * joiner's own row (allowed by the existing "members can be updated by
+   * family members" policy — no new policy, RPC or migration). A parent
+   * pick is written exactly like `addChildMember`: manual + confirmed.
+   */
+  const placeMember = useCallback(
+    async (selfId: string, choice: PlacementChoice, anchorId: string | null | undefined) => {
+      if (!familyId) throw new Error('No family loaded.');
+      if (!members.some((m) => m.id === selfId)) throw new Error('Your entry is not in this family yet — try again.');
+      const patch = placementPatch(choice, selfId, members, anchorId);
+      const { error: err } = await supabase.from('members').update(patch).eq('id', selfId);
+      if (err) throw err;
+      await refresh();
+    },
+    [familyId, members, refresh]
+  );
+
   const updateMember = useCallback(async (memberId: string, displayName: string, avatarUri?: string | null) => {
     let avatarUrl: string | null | undefined;
     if (avatarUri && !avatarUri.startsWith('http')) {
@@ -148,5 +167,5 @@ export function useMembers(familyId: string | undefined) {
     await refresh();
   }, [refresh]);
 
-  return { members, loading, error, refresh, addMemberWithInference, addChildMember, confirmParentLink, updateMember };
+  return { members, loading, error, refresh, addMemberWithInference, addChildMember, confirmParentLink, placeMember, updateMember };
 }

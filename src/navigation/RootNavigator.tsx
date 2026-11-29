@@ -18,6 +18,7 @@ import AppTabBar from '@/navigation/AppTabBar';
 import { CurrentFamilyContext, CurrentMemberContext } from '@/navigation/CurrentMemberContext';
 import { colors, font } from '@/theme/tokens';
 import type { Car, Member } from '@/types/database';
+import type { OnboardingKind } from '@/utils/onboarding';
 
 export type TreeStackParamList = {
   TreeHome: undefined;
@@ -54,7 +55,9 @@ export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   ReorderCars: { member: Member };
   Settings: undefined;
-  AddCar: { member?: Member; car?: Car } | undefined;
+  // onboarding (v2 slice 6): the guided first car — "Skip" instead of
+  // "Cancel", and the celebration card instead of the "car saved" screen.
+  AddCar: { member?: Member; car?: Car; onboarding?: OnboardingKind } | undefined;
 };
 
 const Tab = createBottomTabNavigator();
@@ -74,8 +77,9 @@ const stackHeader: NativeStackNavigationOptions = {
   headerRight: () => <HeaderAvatar />,
 };
 
-function addCarTitle(params: { member?: Member; car?: Car } | undefined): string {
+function addCarTitle(params: RootStackParamList['AddCar']): string {
   if (params?.car) return `Edit ${params.car.year} ${params.car.make} ${params.car.model}`;
+  if (params?.onboarding) return 'Add your first car';
   return params?.member ? `Add a car for ${params.member.display_name}` : 'Add a car';
 }
 
@@ -125,10 +129,10 @@ function MainTabs() {
 
 export default function RootNavigator() {
   const { loading, family, currentMember, refresh } = useFamily();
-  // Set the moment onboarding completes: the app then opens Add Car on
-  // top of the tree for a first-time member instead of landing on a
-  // tree that (for a brand-new family) has no cars in it yet.
-  const [justOnboarded, setJustOnboarded] = useState(false);
+  // Set the moment onboarding completes: the app then opens the guided
+  // first-car sheet (the real Add Car route, `onboarding` set) on top of
+  // the tree, which ends on the celebration card (v2 slice 6).
+  const [justOnboarded, setJustOnboarded] = useState<OnboardingKind | null>(null);
 
   if (loading) {
     return (
@@ -141,8 +145,8 @@ export default function RootNavigator() {
   if (!family || !currentMember) {
     return (
       <OnboardingScreen
-        onComplete={() => {
-          setJustOnboarded(true);
+        onComplete={(kind) => {
+          setJustOnboarded(kind);
           refresh();
         }}
       />
@@ -156,8 +160,9 @@ export default function RootNavigator() {
         ref={navigationRef}
         onReady={() => {
           if (justOnboarded && navigationRef.isReady()) {
-            setJustOnboarded(false);
-            navigationRef.navigate('AddCar');
+            const kind = justOnboarded;
+            setJustOnboarded(null);
+            navigationRef.navigate('AddCar', { onboarding: kind });
           }
         }}
       >
@@ -184,8 +189,10 @@ export default function RootNavigator() {
             // slides up (mockup hf-add-car); editing = a normal page with
             // "‹ Back" (mockup hf-edit-car). `title` is still set for
             // screen readers and the web tab title.
+            // Onboarding's first car = full screen (mockup hf-first-car is a
+            // whole screen, and a swipe-down would skip it by accident).
             options={({ route }) => ({
-              presentation: route.params?.car ? 'card' : 'modal',
+              presentation: route.params?.car ? 'card' : route.params?.onboarding ? 'fullScreenModal' : 'modal',
               headerShown: false,
               title: addCarTitle(route.params),
             })}

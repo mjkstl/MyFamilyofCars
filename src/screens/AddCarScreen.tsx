@@ -36,7 +36,9 @@ import {
 } from '@/components/carForm/CarFormParts';
 import { ADD_CAR_STEPS, carTitle, stepProblem, vehicleProblem, type AddCarStepIndex } from '@/config/carForm';
 import { openVehicleSearch } from '@/utils/vehicleSearch';
-import { shareInvite } from '@/utils/inviteLink';
+import { shareLiveInvite } from '@/services/familyInvite';
+import FirstCarCelebration from '@/components/onboarding/FirstCarCelebration';
+import type { OnboardingKind } from '@/utils/onboarding';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 import type { Car, Member } from '@/types/database';
 import { describeError } from '@/utils/describeError';
@@ -102,7 +104,8 @@ export default function AddCarScreen() {
       routeMember={route.params?.member}
       youId={currentMember?.id}
       familyId={family?.id}
-      inviteToken={family?.invite_token}
+      familyName={family?.name}
+      onboarding={route.params?.onboarding}
       leave={leave}
     />
   );
@@ -116,7 +119,8 @@ function AddCarSteps({
   routeMember,
   youId,
   familyId,
-  inviteToken,
+  familyName,
+  onboarding,
   leave,
 }: {
   form: CarForm;
@@ -124,7 +128,9 @@ function AddCarSteps({
   routeMember: Member | undefined;
   youId: string | undefined;
   familyId: string | undefined;
-  inviteToken: string | undefined;
+  familyName: string | undefined;
+  /** v2 slice 6: set when this sheet is onboarding's guided first car. */
+  onboarding: OnboardingKind | undefined;
   leave: () => void;
 }) {
   const { fields } = form;
@@ -135,6 +141,9 @@ function AddCarSteps({
   const [saving, setSaving] = useState(false);
   const [savedCar, setSavedCar] = useState<FamilyCar | null>(null);
   const [savedNumber, setSavedNumber] = useState(1);
+  // The local photo the person picked, for the celebration card (the
+  // saved car's photo_url is the uploaded copy; either shows the same).
+  const [savedPhoto, setSavedPhoto] = useState<string | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Name for the title. Members may still be loading on first paint, so
@@ -142,7 +151,7 @@ function AddCarSteps({
   const member = members.find((m) => m.id === fields.memberId) ?? (routeMember?.id === fields.memberId ? routeMember : undefined);
   const whoName = member ? (member.id === youId ? 'you' : member.display_name) : null;
   // Mockup: "Add a car for Malcolm" — the name even when it is you.
-  const title = member ? `Add a car for ${member.display_name}` : 'Add a car';
+  const title = onboarding ? 'Add your first car' : member ? `Add a car for ${member.display_name}` : 'Add a car';
 
   const name = carTitle(fields);
   const subtitle = !fields.year ? 'Pick the year to start' : !fields.model ? 'Pick the make and model' : fields.trim ? fields.trim : step <= 1 ? 'Pick a trim to finish (optional)' : fields.color ?? 'Add a colour';
@@ -180,6 +189,7 @@ function AddCarSteps({
     try {
       const added = await addCar(form.carDetails(), fields.photoUri ?? undefined);
       setSavedNumber(familyCars.length + 1);
+      setSavedPhoto((added as Car).photo_url ?? fields.photoUri ?? null);
       setSavedCar({ ...(added as Car), member_display_name: member?.display_name ?? 'Family', photos: [] });
     } catch (err) {
       setError(`Couldn’t save the car: ${describeError(err)}`);
@@ -188,12 +198,27 @@ function AddCarSteps({
     }
   };
 
+  if (savedCar && onboarding) {
+    return (
+      <FirstCarCelebration
+        car={savedCar}
+        photoUri={savedPhoto}
+        memberName={savedCar.member_display_name}
+        carNumber={savedNumber}
+        familyId={familyId}
+        familyName={familyName}
+        kind={onboarding}
+        onDone={leave}
+      />
+    );
+  }
+
   if (savedCar) {
     return (
       <SavedScreen
         car={savedCar}
         number={savedNumber}
-        inviteToken={inviteToken}
+        familyId={familyId}
         onAddAnother={() => {
           setSavedCar(null);
           form.reset();
@@ -216,7 +241,8 @@ function AddCarSteps({
             <View style={styles.grabber} />
             <View style={styles.headerRow}>
               <Pressable accessibilityRole="button" onPress={leave} hitSlop={8} style={styles.headerSide}>
-                <Text style={styles.cancelText}>Cancel</Text>
+                {/* Onboarding: leaving is skipping the first car, not cancelling. */}
+                <Text style={styles.cancelText}>{onboarding ? 'Skip' : 'Cancel'}</Text>
               </Pressable>
               {/* Up to 2 lines: at 320pt "Add a car for Aunt Kate" does not fit on one. */}
               <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={2}>{title}</Text>
@@ -348,15 +374,18 @@ function PhotoStep({ form, onError }: { form: CarForm; onError: (m: string | nul
   );
 }
 
-function SavedScreen({ car, number, inviteToken, onAddAnother, onDone }: { car: FamilyCar; number: number; inviteToken: string | undefined; onAddAnother: () => void; onDone: () => void }) {
+function SavedScreen({ car, number, familyId, onAddAnother, onDone }: { car: FamilyCar; number: number; familyId: string | undefined; onAddAnother: () => void; onDone: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
+  // v2 slice 6: share the LIVE token (read on tap), not the start-up
+  // copy from RootNavigator, which is dead after "Reset invite link" —
+  // same root cause and fix as Settings (UI notes row 26).
   const invite = async () => {
-    if (!inviteToken) {
+    if (!familyId) {
       setNotice('Your family invite is not ready yet — try again from the Family Tree tab.');
       return;
     }
     try {
-      const result = await shareInvite(inviteToken);
+      const result = await shareLiveInvite(familyId, 'car_saved');
       if (result === 'copied') setNotice('Invite link copied — paste it into a text or email.');
     } catch (err) {
       setNotice(`Couldn’t share the invite: ${describeError(err)}`);

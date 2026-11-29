@@ -71,6 +71,9 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 29 | Member car screen — losing your place | Coming back from Edit jumped to the FIRST car while the pill still said "2 of 3" | 🟢 Resolved (harness) | Same root cause as rows 22/24 (slice 4): `useCars` sets `loading` on every refresh, the screen refreshes on focus and swapped the list for a spinner, remounting it at car 1. Now only the first load spins. Harness: Edit the 2004 Accord (car 2) → Back → still car 2. |
 | 30 | Family Tree car photos (`FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Malcolm, iPhone 2026-11-29: a person with 3 cars showed ONE photo and a dark "+1" tile — the 2nd photo was covered by the "+1". He wants every car visible. | 🟢 Resolved — verified on iPhone (Expo Go) 2026-11-29 | Root cause: a one-person node is 100pt wide, so only 2 photo tiles (44pt) fit, and the "+N" overlay was drawn ON the last tile. Now photos wrap (2 per row for one person, 3 for a couple) and the node grows taller; each generation starts below the tallest node above it, so nothing overlaps. Without extra rows every position is exactly as before (tested). Cap: 12 photos, then "+N" on the 12th, so one big collector can't push the next generation far down — say if you want no cap. 4 new layout tests. |
 | 31 | Family Tree → "Reset invite link" error text | Showed "[object Object]" | 🟢 Resolved (UI part) | The Tree's own error helper printed Supabase's error object. One shared `utils/describeError.ts` (message + code) now used by Tree, Add Car and the car screen. The underlying failure is release-gate Phase 2A: migration 0009 (see the progress file, Session 6). |
+| 32 | Onboarding (v2 slice 6: `OnboardingScreen.tsx`, `components/onboarding/OnboardingParts.tsx`, `utils/onboarding.ts`) | Build the approved flow A: welcome → family name + your name → guided first car → celebration with Invite (mockups `hf-welcome`, `hf-first-car`; flows board) | 🟡 Built 2026-11-29 — needs Malcolm's Expo Go check | Welcome = logo row, three tilted "photo" cards (car icon in each, not the mockup's SVG car — no react-native-svg), headline, "Start our family", "I have an invite", privacy line. The picture shrinks on short phones; the buttons are pinned at the bottom so they are always on screen (320×568: picture at 42%, last line of the body text scrolls). "Name your family" keeps the optional photo (the mockups have no screen for it; kept, not dropped). The first car REUSES the Add Car sheet (route `AddCar` + `onboarding`), not a copy: title "Add your first car", "Skip" instead of "Cancel", full-screen instead of a sheet so a swipe can't skip it by accident. Celebration replaces the "car saved" screen only during onboarding. |
+| 33 | Joiner "Where do you fit?" (flow B) | A relative who joins can't see where they fit | 🟡 Built 2026-11-29 — needs Malcolm's Expo Go check | After joining: "Whose child are you?" (one chip per member) OR "what are you to {creator}?" (Spouse, Brother, Sister, Mom, Dad, Grandma, Grandpa, Aunt, Uncle, Cousin), or "Skip for now". A parent pick writes the joiner's OWN row exactly like "Add child": `parent_member_id`, `manual`, confirmed. A word writes only `relationship` (the tree already places those words). Uses the existing "members can be updated by family members" policy — no new RPC, policy or migration. Does NOT merge with a placeholder the creator already added (that is "claiming" = Phase 5). Harness: Leo → child of Sue → drawn under Sue with the gold "you" ring; nobody else's row changed. Opening an invite link (`?invite=`, web only) shows "The Keegans invited you" via the existing `lookup_invite` function and hides the 48-character code; a bad/revoked link falls back to "You've been invited" with the code showing. |
+| 34 | "Car saved" screen → Invite (`AddCarScreen.tsx` SavedScreen) | Found while building the celebration: it shared RootNavigator's start-up token — dead after "Reset invite link" (same root cause as row 26) | 🟢 Resolved (harness) | Now `shareLiveInvite` (reads the live token on tap), the same helper as the celebration card. Harness: server token changed after start-up → the copied link carried the NEW token. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -80,6 +83,29 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-29 (night) — v2 slice 6: Onboarding + joiner "who am I".**
+  Rows 32–34. Built on `166d58f` + docs commit (rows 25/28/30 and 0009
+  marked verified).
+  - Kept: Create family, Join with an invite code, `?invite=` pre-fill,
+    `?ref=`/`?campaign=` attribution (inside `createFamily`), on-screen
+    errors. Nothing from the old screen was dropped. Old "Join a family"
+    copy replaced by the invited/plain join screens.
+  - Taste calls: joiner's celebration leads with "Show me on the tree"
+    (flow B ends on the tree), Invite is secondary; status badge shows
+    the car's real status (mockup always says "First car"); car icon not
+    SVG car; optional photo kept on "Name your family"; caption 12pt.
+  - Stale-family root cause NOT fixed here (worked around: every invite
+    share reads the live token). Recommended as the next small slice.
+  - Verified: typecheck 0; lint 0 errors / 6 known warnings; jest
+    110/110 (20 new); web build 0; iOS bundle 0; harness 40/40 at
+    390/320 with Supabase faked, 0 page errors.
+  - NOT verified: anything on the iPhone — keyboard over the inputs,
+    full-screen first-car sheet, native share sheet, the joiner flow on a
+    real second phone; `lookup_invite` and the joiner's own-row update on
+    live Supabase (the policy exists, but only a live join proves it).
+    `?invite=` is web-only, and web runs `main` until the v2 merge — on
+    the iPhone, test joining with "I have an invite" + pasted code.
 
 - **2026-11-29 (late) — slice 5 iPhone feedback, round 1.** Malcolm:
   Settings applied fine; three findings. Rows 28–31.
