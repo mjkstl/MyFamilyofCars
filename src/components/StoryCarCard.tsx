@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
     ...cardShadow,
   },
   photoPlaceholder: { height: 190, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
-  title: { fontFamily: font.brandFamily, color: colors.ink, fontSize: font.title, fontWeight: '800', marginTop: space.md },
+  title: { fontFamily: font.brandFamily, color: colors.ink, fontSize: font.title, marginTop: space.md },
   nickname: { color: colors.muted, fontSize: font.label, fontStyle: 'italic', marginTop: 2 },
   personRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
   person: { color: colors.primary, fontSize: font.small, fontWeight: '700' },

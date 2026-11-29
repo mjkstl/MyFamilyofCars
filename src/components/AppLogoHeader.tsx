@@ -52,7 +52,6 @@ const styles = StyleSheet.create({
   wordmark: {
     fontFamily: font.brandFamily,
     fontSize: font.title,
-    fontWeight: '800',
     color: colors.primaryDark,
     marginTop: space.sm,
     letterSpacing: 0.2,

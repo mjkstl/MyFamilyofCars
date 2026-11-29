@@ -18,7 +18,7 @@ import { useCars } from '@/hooks/useCars';
 import { supabase } from '@/lib/supabase';
 import CarCard from '@/components/CarCard';
 import ConfirmModal from '@/components/ConfirmModal';
-import { colors, font, radius, space, cardShadow, MIN_TAP } from '@/theme/tokens';
+import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 import type { Car, CarFact } from '@/types/database';
 
 type Props = {
@@ -168,8 +168,12 @@ export default function MemberEditScreen({ route, navigation }: Props) {
       )}
 
       {/* One bottom bar holds every control, in fixed places, instead of
-          arrows floating over the middle of the card. */}
-      {hasCars ? (
+          arrows floating over the middle of the card. v2 (2026-11-28):
+          its own ＋ button is gone — the centre ＋ in the tab bar now adds
+          a car for the member on screen, and two ＋ buttons side by side
+          did the same thing. With one car there is nothing left to show
+          (no Reorder, no pager), so the bar only appears with 2+ cars. */}
+      {hasSeveral ? (
         <View style={styles.bottomBar}>
           <View style={styles.barSide}>
             {hasSeveral ? (
@@ -214,16 +218,8 @@ export default function MemberEditScreen({ route, navigation }: Props) {
             </View>
           ) : null}
 
-          <View style={[styles.barSide, styles.barSideRight]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Add a car for ${member.display_name}`}
-              style={styles.addButton}
-              onPress={addCar}
-            >
-              <MaterialCommunityIcons name="plus" size={26} color={colors.white} />
-            </Pressable>
-          </View>
+          {/* Empty right side keeps the pager centred. */}
+          <View style={[styles.barSide, styles.barSideRight]} />
         </View>
       ) : null}
 
@@ -292,13 +288,4 @@ const styles = StyleSheet.create({
   pagerArrow: { width: MIN_TAP, height: MIN_TAP, borderRadius: MIN_TAP / 2, alignItems: 'center', justifyContent: 'center' },
   pagerArrowDisabled: { opacity: 0.5 },
   pagerText: { color: colors.text, fontSize: font.label, fontWeight: '700', minWidth: 56, textAlign: 'center' },
-  addButton: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...cardShadow,
-  },
 });

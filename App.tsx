@@ -3,11 +3,24 @@ import { View, Text, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
 
 import RootNavigator from '@/navigation/RootNavigator';
 import { supabaseConfigError } from '@/lib/supabase';
+import { appFonts } from '@/theme/fonts';
+import { colors } from '@/theme/tokens';
 
 export default function App() {
+  // Load the v2 display font before the first screen draws, so titles do
+  // not flash in the system font and then jump. If loading fails (e.g.
+  // no network on a web visit), carry on: every style falls back to the
+  // system font, which is ugly-but-usable rather than a blank screen.
+  const [fontsLoaded, fontError] = useFonts(appFonts);
+  if (fontError) console.warn('Display font failed to load; using system font.', fontError);
+  if (!fontsLoaded && !fontError) {
+    return <View style={styles.fontLoading} />;
+  }
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -26,6 +39,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  fontLoading: { flex: 1, backgroundColor: colors.paper },
   errorScreen: {
     flex: 1,
     alignItems: 'center',

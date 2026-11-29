@@ -23,6 +23,15 @@ export const colors = {
   accent: '#B45309',
   accentSoft: '#FEF3C7',
   gold: '#F5B301',
+  // Text on gold (avatar initials, Invite button). #78350F on #F5B301 = 5.9:1.
+  goldInk: '#78350F',
+
+  // v2 "warm family album" grounds (approved 2026-11-28).
+  // paper = screen background; paperDeep = segmented-control track and
+  // dividers on paper; paperLine = timeline rails.
+  paper: '#FBF8F3',
+  paperDeep: '#EFEAE2',
+  paperLine: '#E7DFD3',
 
   // Neutrals
   ink: '#0F172A',
@@ -37,7 +46,10 @@ export const colors = {
   borderStrong: '#CBD5E1',
   surface: '#FFFFFF',
   surfaceAlt: '#F1F5F9',
-  background: '#F8FAFC',
+  // v2: screens sit on warm paper instead of cool grey. Same value as
+  // `paper`, kept under this name so the five screens already using
+  // `colors.background` pick up the new look without code changes.
+  background: '#FBF8F3',
 
   // Status
   success: '#166534',
@@ -76,9 +88,12 @@ export const font = {
   label: 14,
   small: 13,
   tiny: 12,
-  // 'Trebuchet MS' ships with iOS and most desktops; Android falls back
-  // to its system font automatically, so this is safe everywhere.
-  brandFamily: 'Trebuchet MS',
+  // v2 display font: Nunito Black (900) for titles, Nunito ExtraBold
+  // (800) for short heavy labels. Loaded in App.tsx from src/theme/fonts.ts.
+  // Do NOT pair these with `fontWeight` — each family IS one weight (see
+  // fonts.ts). Body text stays the system font.
+  brandFamily: 'Nunito_900Black',
+  brandHeavyFamily: 'Nunito_800ExtraBold',
 } as const;
 
 /** Apple's minimum comfortable tap target is 44pt. */

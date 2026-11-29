@@ -13,6 +13,7 @@ import MemberTile from '@/components/MemberTile';
 import MemberEditModal from '@/components/MemberEditModal';
 import AddFamilyMemberModal from '@/components/AddFamilyMemberModal';
 import AppLogoHeader from '@/components/AppLogoHeader';
+import HeaderAvatar from '@/components/HeaderAvatar';
 import CollectionCarRow from '@/components/CollectionCarRow';
 import ConfirmModal from '@/components/ConfirmModal';
 import type { TreeStackParamList, RootStackParamList } from '@/navigation/RootNavigator';
@@ -77,9 +78,9 @@ export default function MyTreeScreen() {
 
   const carsByMember = (memberId: string) => allCars.filter((c) => c.member_id === memberId);
 
-  // The Add Car tab lives on the tab navigator, one level above this
-  // screen's stack — getParent() is that tab navigator.
-  const goToAddCar = () => navigation.getParent()?.navigate('Add Car' as never);
+  // v2: Add Car is a root-level modal (also opened by the centre ＋),
+  // no longer a tab. With no member it defaults to yourself.
+  const goToAddCar = () => navigation.navigate('AddCar');
 
   const openInvite = () => {
     if (!family?.invite_token) {
@@ -186,15 +187,8 @@ export default function MyTreeScreen() {
             {memberCountLabel} · {carCountLabel}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Settings"
-          style={styles.settingsButton}
-          hitSlop={6}
-          onPress={() => navigation.navigate('Settings')}
-        >
-          <MaterialCommunityIcons name="cog-outline" size={22} color={colors.text} />
-        </Pressable>
+        {/* v2: your avatar opens Settings (was a gear icon). */}
+        <HeaderAvatar />
       </View>
 
       {screenError ? (
@@ -390,8 +384,7 @@ const styles = StyleSheet.create({
 
   identityRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg },
   identityText: { flex: 1 },
-  settingsButton: { width: MIN_TAP, height: MIN_TAP, borderRadius: MIN_TAP / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt },
-  familyName: { fontFamily: font.brandFamily, fontSize: font.display, fontWeight: '800', color: colors.ink },
+  familyName: { fontFamily: font.brandFamily, fontSize: font.display, color: colors.ink },
   counts: { color: colors.muted, fontSize: font.small, fontWeight: '600', marginTop: 2 },
 
   errorBanner: {

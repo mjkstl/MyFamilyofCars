@@ -163,7 +163,7 @@ export default function StorybookScreen() {
             <Pressable
               accessibilityRole="button"
               style={styles.printButton}
-              onPress={() => navigation.getParent()?.navigate('Add Car' as never)}
+              onPress={() => navigation.navigate('AddCar' as never)}
             >
               <Text style={styles.printButtonText}>Add a car</Text>
             </Pressable>
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
   // maxWidth keeps the reading column phone-shaped on tablets / web.
   content: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: space.lg, paddingBottom: space.xxl * 2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  heading: { fontFamily: font.brandFamily, color: colors.ink, fontSize: font.display, fontWeight: '800' },
+  heading: { fontFamily: font.brandFamily, color: colors.ink, fontSize: font.display },
   intro: { color: colors.muted, fontSize: font.label, lineHeight: 20, marginTop: space.xs, marginBottom: space.lg },
   keepsakeCard: { backgroundColor: colors.accentSoft, borderRadius: radius.lg, padding: space.lg },
   keepsakeHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

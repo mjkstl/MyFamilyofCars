@@ -53,6 +53,8 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 11 | Brand | Logo's cartoon cars resembled Pixar's Cars characters | 🟢 Resolved | Replaced 2026-11-16 with an original mark (a road branching into a family tree); app icon, adaptive icon, splash and favicon added. |
 | 12 | All inputs | Placeholder text too faint on a real iPhone (first Expo Go test) | 🟡 In progress | 2026-11-17: new `colors.placeholder` (#64748B, 4.8:1) on all 19 inputs. Root cause: onboarding used the iOS default grey; other screens used `colors.faint` (2.6:1). Needs Malcolm's eye on the phone. |
 | 13 | Add / Edit car (`AddCarScreen.tsx`) | Malcolm, 2026-11-17 (Expo Go): Year and Make should be scroll lists; Trim should sit under Model with a list; Story should be below Fun fact; "How long was it in the family?" wrong for Currently driving; "See ones like it for sale" opened Google Shopping (parts) | 🟡 In progress | Done 2026-11-17 (decisions by Malcolm): slide-up list sheets (`PickerSheet.tsx`) for Year, Make (EPA brands for that year, 1984+; curated `classicMakes.ts` otherwise; "Not listed? Type it") and Trim (EPA engine/transmission options, typing fallback); Model now prefers EPA names so Trim can match; duration question follows status (hidden for Dream car); story after the extra details; Google "All" results. Rendered at 390/320 with faked Supabase+EPA responses. NOT checked: real EPA responses (sandbox has no network to it), whether EPA allows browser requests (web build falls back to typing if not), iPhone feel. |
+| 14 | v2 navigation shell (`RootNavigator.tsx`, `AppTabBar.tsx`, `HeaderAvatar.tsx`, `tokens.ts`, `fonts.ts`) | v2 slice 1 (approved design 2026-11-28): tabs Tree · centre ＋ · Our Story; avatar → Settings in every header; warm paper + Nunito display font | 🟡 In progress | Built 2026-11-28 on `ui/v2-redesign`. ＋ opens Add Car as a modal pre-filled with the member on screen (yourself elsewhere); old "Add Car" tab removed; Settings and Add Car moved to the root stack; Tree tab's duplicate native header removed. Rendered at 390/320 from the real web build (Supabase faked). Needs Malcolm's Expo Go check. |
+| 15 | Member car screen bottom bar (`MemberEditScreen.tsx`) | After slice 1 the screen showed TWO ＋ buttons (its own + the tab bar's), doing the same thing | 🟡 In progress | Root cause: the bar was designed (2026-11-16) when no global ＋ existed. Removed the screen's ＋; bar now only appears with 2+ cars (Reorder + pager). Open taste note for slice 3: at 320pt the pager bar + tab bar leave a short card area. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -62,6 +64,37 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-28 — v2 slice 1 built: tokens + Nunito + navigation shell
+  (branch `ui/v2-redesign`).** Rows 14–15.
+  - **Package change (reviewed and OK'd by Malcolm first):**
+    `@expo-google-fonts/nunito ^0.4.2` — 1 package, no dependencies, 8
+    lines across package.json + lock. Imported from the per-weight
+    subfolders, because the package root `require`s all 16 font files and
+    Metro bundles each one; verified only 2 TTFs ship (web and iOS).
+  - **Tokens:** `paper`, `paperDeep`, `paperLine`, `goldInk`;
+    `background` is now warm paper (#FBF8F3); `font.brandFamily` is
+    Nunito Black, new `brandHeavyFamily` (ExtraBold). Removed
+    `fontWeight` from the 7 styles using the brand font — with one file
+    per weight, web draws a fake bold on top and Android can fall back.
+  - **Navigation:** custom tab bar (Tree · ＋ · Our Story); ＋ opens the
+    root `AddCar` modal pre-filled via `viewedMemberFromState`; avatar
+    (`HeaderAvatar`) on every stack header + Family Tree's own header →
+    root `Settings`. After onboarding, Add Car opens on top of the tree.
+    Avatar reads the member from `CurrentMemberContext`, NOT `useFamily()`
+    — root cause found: `useFamily` fetches from Supabase on every mount,
+    so an avatar on each screen would have added a request per screen.
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    34/34 (9 new: initials + ＋ pre-fill logic); web build 0; iOS JS
+    bundle 0. Headless Chrome at 390pt and 320pt with Supabase faked:
+    onboarding → Add Car auto-opens; Tree; Our Story; member (1 car and
+    2 cars); ＋ from Aunt Kate pre-selects Aunt Kate; avatar → Settings;
+    tapping the active tab returns to the top; 0 page errors.
+  - **NOT verified:** real iPhone (Expo Go): font loading on device,
+    safe-area spacing under the home indicator, modal swipe-to-close,
+    tap feel of the raised ＋; live Supabase data.
+  - Screens not restyled yet (later slices): the bodies of Tree (3),
+    Add/Edit Car (2), Our Story (4), Settings (5), Onboarding (6).
 
 - **2026-11-28 — v2 redesign APPROVED as-is (design only, no code yet).**
   Flows: https://claude.ai/artifact/5FANRbaPnocqZXA2K1W4LR · Wireframes and

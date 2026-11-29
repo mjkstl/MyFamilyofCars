@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   photoFallbackText: { color: colors.primary, fontSize: font.label, fontWeight: '700' },
   flagBanner: { backgroundColor: colors.accentSoft, borderRadius: radius.sm, padding: space.sm, marginBottom: space.md },
   flagBannerText: { color: colors.accent, fontSize: font.small },
-  title: { fontFamily: font.brandFamily, fontSize: font.title, fontWeight: '800', color: colors.ink },
+  title: { fontFamily: font.brandFamily, fontSize: font.title, color: colors.ink },
   nickname: { fontSize: font.label, color: colors.muted, fontStyle: 'italic', marginTop: 2 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, marginTop: space.md },
   statusBadge: {

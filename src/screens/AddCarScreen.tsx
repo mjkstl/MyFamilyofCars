@@ -50,15 +50,13 @@ const DURATION_OPTIONS: readonly (readonly [OwnershipDuration, string])[] = [
   ['five_plus_years', '5+ years'],
 ];
 
-// This screen is mounted three different ways: as the bare "Add Car" tab
-// (no route params — defaults to yourself), as a stack screen pushed from
-// a member's carousel "+" button (params.member preselected), and as that
-// same stack screen pushed from a car's "Edit" link (params.car also set,
-// switching the whole screen into edit mode for that car).
+// This screen is mounted two ways (v2 navigation, 2026-11-28): as the
+// root-level "AddCar" modal opened by the centre ＋ in the tab bar
+// (params.member = the member on screen, or none → yourself), and as the
+// "AddCarForMember" stack screen pushed from a member's carousel "+" or a
+// car's "Edit" link (params.car set → edit mode for that car). Both can
+// simply go back when done. (The old bare "Add Car" tab is gone.)
 type AddCarRouteProp = RouteProp<{ AddCarForMember: { member?: { id: string }; car?: Car } }, 'AddCarForMember'>;
-
-/** The name the bottom-tab navigator gives this screen (RootNavigator). */
-const TAB_ROUTE_NAME = 'Add Car';
 
 /** The decade a year falls in, shown as a small hint under the Year
  * field. Deliberately NOT a separate stored field or input: deriving it
@@ -92,7 +90,6 @@ export default function AddCarScreen() {
 
   const editingCar = route.params?.car ?? null;
   const isEditMode = !!editingCar;
-  const isTabMounted = (route.name as string) === TAB_ROUTE_NAME;
 
   const preselectedMemberId = route.params?.member?.id;
   const [selectedMemberId, setSelectedMemberId] = useState<string | undefined>(
@@ -313,17 +310,14 @@ export default function AddCarScreen() {
     setInviteNotice(null);
   };
 
-  /** Leaves this screen for wherever "back" means in the current mount.
-   * As a tab there is no stack to pop, so go to the Family Tree tab; and
-   * clear the form first so returning to the tab starts fresh instead of
-   * re-showing the last car's success screen. */
+  /** Leaves this screen. Every mount is now a pushed screen or a modal,
+   * so "back" always exists; the fallback covers a web page refresh that
+   * restored this screen with nothing beneath it. */
   const leave = () => {
-    if (isTabMounted) {
-      setSavedCar(null);
-      reset();
-      navigation.navigate('Tree' as never);
-    } else if (navigation.canGoBack()) {
+    if (navigation.canGoBack()) {
       navigation.goBack();
+    } else {
+      navigation.navigate('MainTabs' as never);
     }
   };
 
@@ -422,7 +416,7 @@ export default function AddCarScreen() {
             <Text style={styles.secondaryButtonText}>Add another car</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.textButton} onPress={leave}>
-            <Text style={styles.textButtonLabel}>{isTabMounted ? 'View family tree' : 'Done'}</Text>
+            <Text style={styles.textButtonLabel}>Done</Text>
           </Pressable>
           <Pressable
             accessibilityRole="link"
@@ -954,7 +948,7 @@ const styles = StyleSheet.create({
 
   successScreen: { flex: 1, backgroundColor: colors.background },
   successInner: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', padding: space.xxl },
-  successTitle: { fontFamily: font.brandFamily, fontSize: font.display, fontWeight: '800', textAlign: 'center', color: colors.ink, marginTop: space.lg },
+  successTitle: { fontFamily: font.brandFamily, fontSize: font.display, textAlign: 'center', color: colors.ink, marginTop: space.lg },
   successCar: { fontSize: font.heading, fontWeight: '700', color: colors.primary, marginTop: space.lg, textAlign: 'center' },
   successDriver: { fontSize: font.label, color: colors.muted, marginTop: space.xs, marginBottom: space.xxl },
   inviteNotice: { color: colors.success, fontSize: font.small, fontWeight: '600', marginTop: space.md, textAlign: 'center', lineHeight: 18 },

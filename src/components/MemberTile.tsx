@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  name: { fontFamily: font.brandFamily, fontSize: font.body, fontWeight: '700', color: colors.ink, maxWidth: '100%' },
+  name: { fontFamily: font.brandHeavyFamily, fontSize: font.body, color: colors.ink, maxWidth: '100%' },
   meta: { fontSize: font.tiny, color: colors.muted, marginTop: 2, maxWidth: '100%' },
   thumbRow: { flexDirection: 'row', gap: space.xs, marginTop: space.md, alignSelf: 'stretch' },
   thumbFrame: { flex: 1, height: 40, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
