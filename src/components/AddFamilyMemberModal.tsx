@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 
 /**
@@ -24,7 +24,14 @@ export default function AddFamilyMemberModal(props: Props) {
           starts empty. Before slice 3 a saved name stayed in the boxes
           the next time the sheet opened (state was only cleared on
           Cancel, not after a save). */}
-      {props.visible ? <MemberForm {...props} /> : null}
+      {/* Root cause of "the keyboard covers the boxes" (Malcolm, iPhone,
+          2026-11-29): this sheet is pinned to the bottom of the screen
+          and a React Native Modal does not move its content out of the
+          keyboard's way. KeyboardAvoidingView lifts the sheet by the
+          keyboard's height on iOS (same fix PickerSheet already uses). */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {props.visible ? <MemberForm {...props} /> : null}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -75,6 +82,7 @@ function MemberForm({ saving, onClose, onSave, title = 'Add family member', subt
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   overlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   card: {
     backgroundColor: colors.paper,

@@ -34,12 +34,16 @@ import type { Member } from '@/types/database';
 /** Size constants shared with FamilyTreeCanvas so lines meet the nodes. */
 export const TREE = {
   soloWidth: 100,
-  coupleWidth: 136,
+  coupleWidth: 152,
   addWidth: 80,
-  /** Height of one node: avatar + name + car line. */
-  nodeHeight: 98,
+  /** Height of one node: avatar + name + car photos. */
+  nodeHeight: 110,
+  /** Bottom of the avatar slot. Lines leave from here and run BEHIND
+   * the name/photos (they have a white backing), so a name that wraps
+   * to 2 lines can never have a line drawn through it. */
+  avatarBottom: 56,
   /** Distance from one generation's node tops to the next. */
-  rowHeight: 146,
+  rowHeight: 158,
   /** Horizontal gap between neighbouring subtrees. */
   gap: 12,
   padding: 20,
@@ -330,8 +334,10 @@ export function layoutFamilyTree({ members, anchorId, addChildForId, focusMember
     const parent = nodes.find((n) => n.id === parentId);
     if (!parent || kids.length === 0) return;
     const px = parent.x + parent.width / 2;
-    // Leaves from under the name + car line, as in the mockup.
-    const top = parent.y + TREE.nodeHeight + 2;
+    // Starts under the avatar and passes behind the label block. (Was
+    // nodeHeight + 2: a couple's name wrapping to 2 lines pushed the
+    // car line below that point and the line ran through "7 cars".)
+    const top = parent.y + TREE.avatarBottom;
     const busY = Math.min(...kids.map((k) => k.y)) - 22;
     if (busY <= top) return;
     lines.push({ x: px - half, y: top, width: TREE.line, height: busY - top });

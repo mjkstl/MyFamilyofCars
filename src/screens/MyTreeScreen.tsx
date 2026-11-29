@@ -15,7 +15,7 @@ import AddFamilyMemberModal from '@/components/AddFamilyMemberModal';
 import AppLogoHeader from '@/components/AppLogoHeader';
 import HeaderAvatar from '@/components/HeaderAvatar';
 import CollectionCarRow from '@/components/CollectionCarRow';
-import FamilyTreeCanvas, { type MemberCarSummary } from '@/components/FamilyTreeCanvas';
+import FamilyTreeCanvas, { THUMBS_SHOWN, type MemberCarSummary } from '@/components/FamilyTreeCanvas';
 import { layoutFamilyTree } from '@/utils/familyTreeLayout';
 import ConfirmModal from '@/components/ConfirmModal';
 import type { TreeStackParamList, RootStackParamList } from '@/navigation/RootNavigator';
@@ -89,17 +89,33 @@ export default function MyTreeScreen() {
 
   const carsByMember = (memberId: string) => allCars.filter((c) => c.member_id === memberId);
 
-  // Count + newest car colour per person, for the little car under each
-  // face on the tree. allCars arrives oldest-first, so the last one wins.
+  // Per person: car count, newest car colour, and their first few cars
+  // (in THEIR chosen order, same as their car pages) as small pictures —
+  // Malcolm, 2026-11-29: the tree should show the actual cars.
   const carSummary = useMemo(() => {
-    const map = new Map<string, MemberCarSummary>();
+    const byMember = new Map<string, typeof allCars>();
     for (const car of allCars) {
-      const prev = map.get(car.member_id);
-      map.set(car.member_id, { count: (prev?.count ?? 0) + 1, color: car.color ?? prev?.color ?? null });
+      const list = byMember.get(car.member_id) ?? [];
+      list.push(car);
+      byMember.set(car.member_id, list);
     }
+    const map = new Map<string, MemberCarSummary>();
+    byMember.forEach((cars, memberId) => {
+      const ordered = [...cars].sort((a, b) => a.order_index - b.order_index);
+      map.set(memberId, {
+        count: cars.length,
+        // allCars arrives oldest-first, so the last one is the newest.
+        color: cars[cars.length - 1]?.color ?? null,
+        thumbs: ordered.slice(0, THUMBS_SHOWN).map((car) => ({
+          id: car.id,
+          uri: car.photos[0]?.url ?? car.photo_url ?? null,
+          color: car.color,
+        })),
+      });
+    });
     return map;
   }, [allCars]);
-  const summaryOf = (memberId: string): MemberCarSummary => carSummary.get(memberId) ?? { count: 0, color: null };
+  const summaryOf = (memberId: string): MemberCarSummary => carSummary.get(memberId) ?? { count: 0, color: null, thumbs: [] };
 
   // Relationship words were typed by the family's creator, so the tree is
   // drawn from their point of view. (The creator is always the first

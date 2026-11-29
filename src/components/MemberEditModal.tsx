@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { Member } from '@/types/database';
 import { colors } from '@/theme/tokens';
@@ -37,13 +37,16 @@ export default function MemberEditModal({
 
   return (
     <Modal visible={!!member} transparent animationType="slide" onRequestClose={onClose}>
+      {/* Bottom sheet: lift it above the iOS keyboard (slice 3 fix —
+          same root cause as AddFamilyMemberModal). */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.overlay}>
         <View style={styles.card}>
           <Text style={styles.title}>Edit family member</Text>
           <Pressable style={styles.avatarPicker} onPress={() => void choosePhoto()}>
             {avatarUri ? <Image source={{ uri: avatarUri }} style={styles.avatar} /> : <Text style={styles.avatarText}>Add photo</Text>}
           </Pressable>
-          <TextInput placeholderTextColor={colors.placeholder} style={styles.input} value={displayName} onChangeText={setDisplayName} placeholder="Name" />
+          <TextInput placeholderTextColor={colors.placeholder} accessibilityLabel="Family member name" style={styles.input} value={displayName} onChangeText={setDisplayName} placeholder="Name" />
           <Pressable
             style={styles.saveButton}
             disabled={saving || !displayName.trim()}
@@ -54,11 +57,13 @@ export default function MemberEditModal({
           <Pressable onPress={onClose}><Text style={styles.cancel}>Cancel</Text></Pressable>
         </View>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   overlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.48)', justifyContent: 'flex-end' },
   card: { backgroundColor: '#fff', borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20 },
   title: { fontSize: 20, fontWeight: '800', color: '#0F172A', marginBottom: 16 },

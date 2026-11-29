@@ -1,9 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { GestureDetector, usePinchGesture } from 'react-native-gesture-handler';
 
 import { TREE, type TreeLayout, type TreeNode } from '@/utils/familyTreeLayout';
-import { getColorHex, isLightHex } from '@/utils/carColors';
+import { getColorHex, isLightHex, softTint } from '@/utils/carColors';
 import { initialsFor } from '@/utils/initials';
 import { colors, font } from '@/theme/tokens';
 import type { Member } from '@/types/database';
@@ -23,10 +35,50 @@ import type { Member } from '@/types/database';
  * below READABLE_ZOOM (smaller makes 13pt names ~8pt — unreadable on a
  * phone); a wider tree then opens centred on you and pans. +/− step
  * through ZOOM_LEVELS, down to 50% to see a big family at once.
+ *
+ * PINCH (Malcolm, 2026-11-29: "we must have the pinch zoom"): a two-
+ * finger pinch from react-native-gesture-handler (already installed —
+ * no new package) zooms smoothly anywhere between MIN_ZOOM and
+ * MAX_ZOOM, keeping the spot between your fingers still. While the two
+ * fingers are down, the scroll areas are paused so they don't fight the
+ * pinch; one finger still drags.
  */
 
 export const ZOOM_LEVELS = [0.5, 0.65, 0.8, 1, 1.2, 1.4] as const;
 export const READABLE_ZOOM = 0.8;
+export const MIN_ZOOM = ZOOM_LEVELS[0];
+export const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+
+export function clampZoom(z: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+}
+
+/** Next button step from any (possibly pinched, in-between) zoom. */
+export function stepZoom(current: number, dir: 1 | -1): number {
+  if (dir === 1) return ZOOM_LEVELS.find((z) => z > current + 0.001) ?? MAX_ZOOM;
+  return [...ZOOM_LEVELS].reverse().find((z) => z < current - 0.001) ?? MIN_ZOOM;
+}
+
+/**
+ * Where to scroll so the canvas point under the fingers stays under the
+ * fingers after zooming from `oldZ` to `newZ`. `pad*` is the centring
+ * margin when the tree is narrower than the card. Pure → unit-tested.
+ */
+export function focalScroll(args: {
+  scroll: number;
+  focal: number;
+  oldZ: number;
+  newZ: number;
+  oldPad: number;
+  newPad: number;
+  contentSize: number;
+  frameSize: number;
+}): number {
+  const { scroll, focal, oldZ, newZ, oldPad, newPad, contentSize, frameSize } = args;
+  const point = (scroll + focal - oldPad) / oldZ;
+  const next = point * newZ + newPad - focal;
+  return Math.max(0, Math.min(next, Math.max(0, contentSize - frameSize)));
+}
 
 /** Zoom level to open at: the largest that fits the width, within [READABLE_ZOOM, 1]. */
 export function fitZoom(frameWidth: number, contentWidth: number): number {
@@ -46,14 +98,56 @@ const AVATAR_TINTS = [
   { bg: '#E0F2FE', ink: '#075985' },
 ] as const;
 
-export interface MemberCarSummary {
-  count: number;
-  /** Colour name of their most recent car, for the little car icon. */
+/** One small car picture under a face on the tree. */
+export interface CarThumb {
+  id: string;
+  /** Their photo, if any; otherwise a car icon in the car's colour. */
+  uri: string | null;
   color: string | null;
 }
 
+export interface MemberCarSummary {
+  count: number;
+  /** Colour name of their most recent car. */
+  color: string | null;
+  /** Their first cars in their own order (at most THUMBS_SHOWN). */
+  thumbs: CarThumb[];
+}
+
+/** Most photos a node can show; the last one says "+N" when there are
+ * more. How many actually fit depends on the node's width (thumbsFor). */
+export const THUMBS_SHOWN = 3;
+const THUMB_W = 44;
+const THUMB_H = 30;
+const THUMB_GAP = 4;
+
+/** Photos that fit across a node: 2 for one person, 3 for a couple. */
+export function thumbsFor(nodeWidth: number): number {
+  return Math.max(1, Math.min(THUMBS_SHOWN, Math.floor((nodeWidth - 8 + THUMB_GAP) / (THUMB_W + THUMB_GAP))));
+}
+
+function Thumb({ thumb, more }: { thumb: CarThumb; more: number }) {
+  const hex = thumb.color ? getColorHex(thumb.color) : colors.primary;
+  return (
+    // A pale car (white/silver) gets a dark tile so its icon stays visible.
+    <View style={[styles.thumb, !thumb.uri && { backgroundColor: isLightHex(hex) ? colors.text : softTint(hex) }]}>
+      {thumb.uri ? (
+        // contain, not cover: the car stays bumper-to-bumper (UI notes #1).
+        <Image source={{ uri: thumb.uri }} style={styles.thumbImage} resizeMode="contain" accessibilityIgnoresInvertColors />
+      ) : (
+        <MaterialCommunityIcons name="car-side" size={22} color={hex} />
+      )}
+      {more > 0 ? (
+        <View style={styles.thumbMore}>
+          <Text style={styles.thumbMoreText} allowFontScaling={false}>+{more}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const AVATAR = 46;
-const RING = 56;
+const RING = TREE.avatarBottom;
 
 function carLine(count: number): string {
   if (count === 0) return 'No cars yet';
@@ -96,8 +190,8 @@ function PeopleNode({
   const people = node.members;
   const includesYou = people.some((m) => m.id === currentMemberId);
   const total = people.reduce((sum, m) => sum + summaryOf(m.id).count, 0);
-  const colorName = people.map((m) => summaryOf(m.id).color).find(Boolean) ?? null;
-  const carHex = colorName ? getColorHex(colorName) : colors.faint;
+  // A couple shows the first person's cars first, then the partner's.
+  const thumbs = people.flatMap((m) => summaryOf(m.id).thumbs).slice(0, thumbsFor(node.width));
   const name = people.map((m) => m.display_name).join(' & ');
 
   // Each person is their own button (a couple = two buttons), so a
@@ -133,18 +227,15 @@ function PeopleNode({
           {name}
           {includesYou ? <Text style={styles.youTag}> · you</Text> : null}
         </Text>
-        <View style={styles.carRow}>
-          {total > 0 ? (
-            <MaterialCommunityIcons
-              name="car-side"
-              size={16}
-              color={carHex}
-              // A white car on a white card needs an outline-ish backdrop.
-              style={isLightHex(carHex) ? styles.paleCar : undefined}
-            />
-          ) : null}
-          <Text style={styles.carCount} numberOfLines={1}>{carLine(total)}</Text>
-        </View>
+        {total > 0 ? (
+          <View style={styles.thumbRow}>
+            {thumbs.map((t, i) => (
+              <Thumb key={t.id} thumb={t} more={i === thumbs.length - 1 ? total - thumbs.length : 0} />
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.carCount} numberOfLines={1}>{carLine(0)}</Text>
+        )}
       </Pressable>
     </View>
   );
@@ -194,8 +285,15 @@ export default function FamilyTreeCanvas({
 }) {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState<number | null>(null);
+  const [pinching, setPinching] = useState(false);
   const userZoomed = useRef(false);
   const hScroll = useRef<ScrollViewInstance>(null);
+  const vScroll = useRef<ScrollViewInstance>(null);
+  // Live scroll position (kept in refs: changes every frame, no re-render).
+  const scrollPos = useRef({ x: 0, y: 0 });
+  // Where to scroll right after the next zoom re-render (pinch focal point).
+  const pendingScroll = useRef<{ x: number; y: number } | null>(null);
+  const pinchStart = useRef(1);
 
   const tintIndex = useMemo(() => new Map(members.map((m, i) => [m.id, i])), [members]);
   const tintOf = (id: string) => tintIndex.get(id) ?? 0;
@@ -207,30 +305,70 @@ export default function FamilyTreeCanvas({
   }, [frame.width, layout.width]);
 
   const z = zoom ?? 1;
-  const scaledW = layout.width * z;
-  const scaledH = layout.height * z;
-  const contentW = Math.max(frame.width, scaledW);
-  const contentH = Math.max(frame.height, scaledH + overlaySpace);
-  const offsetX = (contentW - scaledW) / 2;
+  const sizeAt = (zz: number) => {
+    const scaledW = layout.width * zz;
+    const scaledH = layout.height * zz;
+    const contentW = Math.max(frame.width, scaledW);
+    const contentH = Math.max(frame.height, scaledH + overlaySpace);
+    return { scaledW, scaledH, contentW, contentH, padX: (contentW - scaledW) / 2 };
+  };
+  const { scaledW, scaledH, contentW, contentH, padX: offsetX } = sizeAt(z);
 
   // Open centred on you when the tree is wider than the card.
   useEffect(() => {
-    if (zoom === null || layout.focusX === null || scaledW <= frame.width) return;
+    if (zoom === null || userZoomed.current || layout.focusX === null || scaledW <= frame.width) return;
     const x = Math.max(0, Math.min(layout.focusX * z - frame.width / 2, scaledW - frame.width));
     const id = setTimeout(() => hScroll.current?.scrollTo({ x, animated: false }), 0);
     return () => clearTimeout(id);
-    // Only on first fit / zoom changes, not on every render.
+    // Only on first fit, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom, frame.width]);
 
-  const step = (dir: 1 | -1) => {
-    const current = ZOOM_LEVELS.findIndex((level) => level >= z - 0.001);
-    const next = ZOOM_LEVELS[Math.max(0, Math.min(ZOOM_LEVELS.length - 1, (current === -1 ? 3 : current) + dir))];
+  // After a zoom re-render, apply the scroll that keeps the focal point
+  // (pinch fingers, or the card's centre for +/−) in place.
+  useLayoutEffect(() => {
+    const target = pendingScroll.current;
+    if (!target) return;
+    pendingScroll.current = null;
+    hScroll.current?.scrollTo({ x: target.x, animated: false });
+    vScroll.current?.scrollTo({ y: target.y, animated: false });
+    scrollPos.current = target;
+  }, [zoom]);
+
+  /** Zoom to `next`, keeping the card point (fx, fy) still. */
+  const zoomAround = (next: number, fx: number, fy: number) => {
+    const oldZ = z;
+    const newZ = clampZoom(next);
+    if (Math.abs(newZ - oldZ) < 0.0005) return;
+    const before = sizeAt(oldZ);
+    const after = sizeAt(newZ);
+    pendingScroll.current = {
+      x: focalScroll({ scroll: scrollPos.current.x, focal: fx, oldZ, newZ, oldPad: before.padX, newPad: after.padX, contentSize: after.contentW, frameSize: frame.width }),
+      y: focalScroll({ scroll: scrollPos.current.y, focal: fy, oldZ, newZ, oldPad: 0, newPad: 0, contentSize: after.contentH, frameSize: frame.height }),
+    };
     userZoomed.current = true;
-    setZoom(next);
+    setZoom(newZ);
   };
-  const canZoomIn = z < ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
-  const canZoomOut = z > ZOOM_LEVELS[0];
+
+  const pinch = usePinchGesture({
+    runOnJS: true,
+    onActivate: () => {
+      pinchStart.current = z;
+      setPinching(true);
+    },
+    onUpdate: (e) => zoomAround(pinchStart.current * e.scale, e.focalX, e.focalY),
+    onFinalize: () => setPinching(false),
+  });
+
+  const step = (dir: 1 | -1) => zoomAround(stepZoom(z, dir), frame.width / 2, frame.height / 2);
+  const canZoomIn = z < MAX_ZOOM - 0.001;
+  const canZoomOut = z > MIN_ZOOM + 0.001;
+  const onH = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollPos.current = { ...scrollPos.current, x: e.nativeEvent.contentOffset.x };
+  };
+  const onV = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollPos.current = { ...scrollPos.current, y: e.nativeEvent.contentOffset.y };
+  };
 
   const onFrameLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -239,13 +377,26 @@ export default function FamilyTreeCanvas({
 
   return (
     <View style={styles.frame} onLayout={onFrameLayout}>
+      <GestureDetector gesture={pinch}>
+      <View style={StyleSheet.absoluteFill} collapsable={false}>
       {frame.width > 0 && zoom !== null ? (
-        <ScrollView style={StyleSheet.absoluteFill} contentContainerStyle={{ height: contentH }} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          ref={vScroll}
+          style={StyleSheet.absoluteFill}
+          contentContainerStyle={{ height: contentH }}
+          showsVerticalScrollIndicator={false}
+          scrollEnabled={!pinching}
+          onScroll={onV}
+          scrollEventThrottle={16}
+        >
           <ScrollView
             ref={hScroll}
             horizontal
             contentContainerStyle={{ width: contentW, height: contentH }}
             showsHorizontalScrollIndicator={false}
+            scrollEnabled={!pinching}
+            onScroll={onH}
+            scrollEventThrottle={16}
           >
             {/* Dot paper scrolls with the tree, so dragging feels like
                 moving a sheet. Tile = assets/tree-dots(@2x/@3x).png. */}
@@ -294,6 +445,8 @@ export default function FamilyTreeCanvas({
           </ScrollView>
         </ScrollView>
       ) : null}
+      </View>
+      </GestureDetector>
 
       <View style={styles.zoomColumn}>
         <Pressable
@@ -352,13 +505,26 @@ const styles = StyleSheet.create({
   },
   avatarImage: { width: '100%', height: '100%' },
   initials: { fontFamily: font.brandHeavyFamily, fontSize: 16 },
-  labelBlock: { alignItems: 'center', marginTop: 2, maxWidth: '100%' },
+  // White backing so the connector line (which starts under the avatar)
+  // runs BEHIND the name and photos instead of through them.
+  labelBlock: { alignItems: 'center', marginTop: 2, maxWidth: '100%', backgroundColor: colors.surface, borderRadius: 6, paddingHorizontal: 4, paddingBottom: 2 },
+  thumbRow: { flexDirection: 'row', gap: THUMB_GAP, marginTop: 4 },
+  thumb: {
+    width: THUMB_W,
+    height: THUMB_H,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: colors.paperDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbImage: { width: '100%', height: '100%' },
+  thumbMore: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.62)', alignItems: 'center', justifyContent: 'center' },
+  thumbMoreText: { color: colors.white, fontSize: 13, fontWeight: '800' },
   name: { fontSize: 13, fontWeight: '700', color: colors.ink, textAlign: 'center', lineHeight: 17 },
   nameYou: { fontWeight: '800' },
   youTag: { color: colors.primary, fontWeight: '800' },
-  carRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  paleCar: { textShadowColor: colors.faint, textShadowRadius: 1 },
-  carCount: { fontSize: 11, fontWeight: '600', color: colors.muted },
+  carCount: { fontSize: 11, fontWeight: '600', color: colors.muted, marginTop: 2 },
   addNode: { justifyContent: 'flex-start' },
   addCircle: {
     width: 44,
@@ -370,7 +536,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addLabel: { fontSize: 12, fontWeight: '600', color: colors.muted, marginTop: 2 },
+  addLabel: { fontSize: 12, fontWeight: '600', color: colors.muted, marginTop: 2, backgroundColor: colors.surface, borderRadius: 6, paddingHorizontal: 4 },
   zoomColumn: { position: 'absolute', right: 12, top: 12, gap: 8 },
   // 36pt button + 4pt hitSlop on each side = 44pt tap target.
   zoomButton: {

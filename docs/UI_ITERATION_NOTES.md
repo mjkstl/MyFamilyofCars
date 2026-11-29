@@ -58,8 +58,9 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 16 | Add Car (v2 slice 2: `AddCarScreen.tsx`, `useCarForm.ts`, `carForm/CarFormParts.tsx`) | Replace the one long Add form with the approved 4-step sheet: whose/status → Year/Make/Model/Trim → photo + colour → story. Pre-filled with the member on screen | 🟢 Resolved | Built 2026-11-28. Live preview card on every step; each Year/Make/Model/Trim row opens a list and auto-advances to the next EMPTY row; "Type it in" for older/unlisted cars; Next is blocked only on step 2 (year/make/model). Rendered at 390/320 next to `hf-add-car`. Verified on iPhone (Expo Go) 2026-11-29. |
 | 17 | Edit Car (same files) | One scrolling form, same 4 groups (mockup `hf-edit-car`): photo hero, Whose & what, The car, The story, Remove this car | 🟢 Resolved | Built 2026-11-28. Edit pushes as a normal page ("‹ Back"); Add slides up as a sheet. Remove uses `ConfirmModal` (works on web). Verified on iPhone (Expo Go) 2026-11-29. |
 | 18 | Navigation | Add/Edit car existed as 3 routes (root `AddCar` + `AddCarForMember` in each tab stack) | 🟢 Resolved | Root cause of ＋ vs. Edit behaving differently (modal vs. push, different titles). Now ONE root route `AddCar` `{member?, car?}`; presentation is chosen per call (`car` → card, else modal). typecheck/tests/web/iOS bundle pass. |
-| 19 | Family Tree (v2 slice 3: `MyTreeScreen.tsx`, `FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Replace the member card grid with the approved generations canvas (mockup `hf-tree`) + a Tree / Members switch | 🟡 In progress | Built 2026-11-29. Root cause found: `parent_member_id` is never filled in by the app (Add member sends no reference name), so the layout also places people by relationship word (Mom/Dad up a row, Son/Daughter down, etc.) relative to the family's creator, and pairs you+spouse and Mom+Dad as couples — display only, nothing written. A real `parent_member_id` always wins; the canvas's "Add child" node writes one (existing column, no migration). Zoom +/−, drag to pan, opens at the zoom that fits (never under 80% so names stay readable) centred on you. Members = the old grid + All cars. Needs Malcolm's Expo Go check. |
+| 19 | Family Tree (v2 slice 3: `MyTreeScreen.tsx`, `FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Replace the member card grid with the approved generations canvas (mockup `hf-tree`) + a Tree / Members switch | 🟡 In progress | Built 2026-11-29. Root cause found: `parent_member_id` is never filled in by the app (Add member sends no reference name), so the layout also places people by relationship word (Mom/Dad up a row, Son/Daughter down, etc.) relative to the family's creator, and pairs you+spouse and Mom+Dad as couples — display only, nothing written. A real `parent_member_id` always wins; the canvas's "Add child" node writes one (existing column, no migration). Zoom: two-finger **pinch** (50–140%, keeps the spot between your fingers still) plus +/− buttons; drag to pan; opens at the zoom that fits (never under 80%) centred on you. Each person shows their first car **photos** (2 for one person, 3 for a couple, "+N" on the last; car icon in its colour when there is no photo). Members = the old grid + All cars. Round 2 after Malcolm's first iPhone look (2026-11-29). Needs Malcolm's Expo Go check of round 2. |
 | 20 | Member car screen pager at 320pt (`MemberEditScreen.tsx`) | At 320×568 the bottom pager bar + tab bar cut the car card off above Edit/Delete | 🟡 In progress | Root cause: the bar was its own ~69pt full-width row (12pt padding above/below 44pt buttons + border) stacked on the tab bar. Now a 44pt pill at the top of the page (Reorder · ‹ 1 of 5 ›), in the flow. A floating bottom pill was tried first and rejected: it covered Edit/Delete. Same change at 390pt (one behaviour, not two). Needs Malcolm's Expo Go check. |
+| 21 | Add child / Edit member sheets (`AddFamilyMemberModal.tsx`, `MemberEditModal.tsx`) | Malcolm, iPhone 2026-11-29: the keyboard covered the Name/Relationship boxes on "Add Malcolm's child" (saving still worked) | 🟡 In progress | Root cause: both are bottom-pinned sheets inside a React Native `Modal`, which does not move content out of the keyboard's way. Wrapped both in `KeyboardAvoidingView` (iOS "padding"), the same fix `PickerSheet` already used. Cannot be checked in the browser harness (no on-screen keyboard) — needs Malcolm's iPhone. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -69,6 +70,34 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-29 (later) — slice 3 round 2, from Malcolm's first iPhone look**
+  at commit d3c0664. His notes: car icon OK; Add child sheet hidden by the
+  keyboard; the tree should show the actual car pictures; "we must have
+  the pinch zoom"; long-press edit and "Add child only under me" OK.
+  - **Pinch** with `usePinchGesture` from react-native-gesture-handler 3
+    (already installed, `GestureHandlerRootView` already in App.tsx — no
+    package change). Plain JS (`runOnJS`), scroll paused while two fingers
+    are down, focal-point maths in pure tested helpers (`focalScroll`,
+    `stepZoom`, `clampZoom`).
+  - **Photos:** 44×30 thumbnails, `contain` (bumper-to-bumper, item #1).
+    Pale cars without a photo get a dark tile (silver-on-grey was
+    invisible in the first try at 28×20, which was also too small).
+  - **Bug found in my own round-1 screenshots:** lines started at a fixed
+    node height, so a couple name that wrapped to 2 lines had the line
+    drawn through "7 cars". Lines now start under the avatar and run
+    behind a white label backing — correct for any label height.
+  - **Keyboard:** row 21.
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    59/59 (4 new zoom-maths tests); web build 0; harness 390/320 with
+    seeded car photos, 0 page errors; simulated two-finger pinch in
+    headless Chrome (touch events): avatar 44.8pt → 78.4pt (140% max) →
+    28pt (50% min).
+  - **NOT verified:** pinch on a real iPhone (iOS gesture system vs. the
+    scroll views — the browser test is only a stand-in), keyboard
+    lifting (no keyboard in the harness), real Supabase photos.
+  - Our Story keepsake card: stays at the top until slice 4 (mockup
+    `hf-story` puts it at the bottom) — Malcolm asked, confirmed in plan.
 
 - **2026-11-29 — v2 slice 3 built: Family Tree generations canvas +
   Members switch, and the 320pt pager fix (branch `ui/v2-redesign`).**

@@ -117,3 +117,28 @@ describe('fitZoom (tree canvas opening zoom)', () => {
   it('a very wide tree stays readable and pans instead', () => expect(fitZoom(288, 900)).toBe(READABLE_ZOOM));
   it('before layout (0 width) defaults to 100%', () => expect(fitZoom(0, 500)).toBe(1));
 });
+
+describe('pinch / button zoom maths', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { clampZoom, stepZoom, focalScroll, MIN_ZOOM, MAX_ZOOM } = require('@/components/FamilyTreeCanvas');
+  it('pinch is clamped to 50%–140%', () => {
+    expect(clampZoom(0.1)).toBe(MIN_ZOOM);
+    expect(clampZoom(9)).toBe(MAX_ZOOM);
+    expect(clampZoom(0.87)).toBe(0.87);
+  });
+  it('+/− step to the next level from an in-between pinched zoom', () => {
+    expect(stepZoom(0.87, 1)).toBe(1);
+    expect(stepZoom(0.87, -1)).toBe(0.8);
+    expect(stepZoom(MAX_ZOOM, 1)).toBe(MAX_ZOOM);
+    expect(stepZoom(MIN_ZOOM, -1)).toBe(MIN_ZOOM);
+  });
+  it('keeps the point under the fingers still while zooming', () => {
+    // Canvas point under a finger at 100pt, scrolled 50pt, zoom 1 → point 150.
+    // At zoom 2 it sits at 300, so scroll must be 300 − 100 = 200.
+    expect(focalScroll({ scroll: 50, focal: 100, oldZ: 1, newZ: 2, oldPad: 0, newPad: 0, contentSize: 2000, frameSize: 350 })).toBe(200);
+  });
+  it('never scrolls past the edges', () => {
+    expect(focalScroll({ scroll: 0, focal: 10, oldZ: 1, newZ: 0.5, oldPad: 0, newPad: 0, contentSize: 300, frameSize: 350 })).toBe(0);
+    expect(focalScroll({ scroll: 900, focal: 300, oldZ: 1, newZ: 1.4, oldPad: 0, newPad: 0, contentSize: 1200, frameSize: 350 })).toBe(850);
+  });
+});
