@@ -21,13 +21,15 @@ import type { Car, Member } from '@/types/database';
 
 export type TreeStackParamList = {
   TreeHome: undefined;
-  MemberCarousel: { member: Member };
+  // carId (optional): open on that car instead of the first (Our Story).
+  MemberCarousel: { member: Member; carId?: string };
 };
 
 export type StoryStackParamList = {
   Storybook: undefined;
   PrintPreview: undefined;
-  MemberCarousel: { member: Member };
+  // carId (optional): open on that car instead of the first (Our Story).
+  MemberCarousel: { member: Member; carId?: string };
 };
 
 // Screens reachable from EVERY tab live once at the ROOT level instead of
@@ -87,7 +89,9 @@ function TreeStackNavigator() {
 function StoryStackNavigator() {
   return (
     <StoryStack.Navigator screenOptions={stackHeader}>
-      <StoryStack.Screen name="Storybook" component={StorybookScreen} options={{ title: 'Our Story' }} />
+      {/* v2 slice 4: the timeline draws its own title + avatar (mockup
+          `hf-story`), like the Tree tab, so no native header here. */}
+      <StoryStack.Screen name="Storybook" component={StorybookScreen} options={{ title: 'Our Story', headerShown: false }} />
       <StoryStack.Screen name="PrintPreview" component={PrintPreviewScreen} options={{ title: 'Create a keepsake' }} />
       <StoryStack.Screen
         name="MemberCarousel"

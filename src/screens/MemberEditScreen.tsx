@@ -30,7 +30,7 @@ type Props = {
 };
 
 export default function MemberEditScreen({ route, navigation }: Props) {
-  const { member } = route.params;
+  const { member, carId } = route.params;
   const { cars, loading, deleteCar, refresh } = useCars(member.id);
   const [factsByCarId, setFactsByCarId] = useState<Record<string, CarFact | null>>({});
   const [deleteTarget, setDeleteTarget] = useState<Car | null>(null);
@@ -100,6 +100,24 @@ export default function MemberEditScreen({ route, navigation }: Props) {
     listRef.current?.scrollToIndex({ index: clamped, animated: true });
     setPageIndex(clamped);
   };
+
+  // Opened from a specific car (Our Story timeline): jump to it once, the
+  // first time the list has loaded. Before this, every entry point opened
+  // on the person's FIRST car, so tapping their 3rd car on the timeline
+  // showed a different car than the one tapped.
+  const openedOnCar = useRef(false);
+  useEffect(() => {
+    if (openedOnCar.current || !carId || cars.length === 0) return;
+    openedOnCar.current = true;
+    const index = cars.findIndex((c) => c.id === carId);
+    if (index > 0) {
+      // Next frame: the FlatList must have laid out before it can scroll.
+      requestAnimationFrame(() => {
+        listRef.current?.scrollToIndex({ index, animated: false });
+        setPageIndex(index);
+      });
+    }
+  }, [carId, cars]);
 
   const closeDelete = () => {
     setDeleteTarget(null);

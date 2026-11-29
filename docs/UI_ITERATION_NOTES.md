@@ -48,7 +48,7 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 6 | Member Edit carousel (`CarCard.tsx`) | Two compounding bugs: (1) `CARD_WIDTH` was computed once at module load from `Dimensions.get('window').width`, so on web it never updated if the browser window was resized after first load; (2) the photo box was a fixed 90px tall inside a card ~82% of screen width (~307px on a typical phone) — a ~3.4:1 letterbox. `resizeMode="contain"` (already fixed from `cover`) stopped cropping, but left the car rendering tiny inside a wide, mostly-empty box. | 🟢 Resolved | Switched to `useWindowDimensions()` (reactive per render) and made the photo box a 4:3-of-card-width ratio instead of a fixed height. Verified: typecheck, lint (0 new issues), `expo export --platform web` all pass. Visual confirmation at real mobile width still pending — see #5. |
 | 7 | Family Tree home (`MyTreeScreen.tsx`, `MemberTile.tsx`) | 250px logo banner and the full car list pushed family members off the first screen; member tiles laid out four fixed 63px thumbnails (270px) in a ~160px tile, spilling into the next column; custom scroll arrows | 🟡 In progress | Reworked 2026-11-16: small mark beside the family name, members first, three flexible thumbnails + "+N", arrows removed. Rendered at 390pt and 320pt from the real web build — real iPhone still pending. |
 | 8 | Add Car (`AddCarScreen.tsx`) | Year/Make/Model three-across (~100px each); story hidden under "More details"; photo could not be replaced; two stacked title bars when opened from a member; errors shown via `Alert.alert` (invisible on web) | 🟡 In progress | Reworked 2026-11-16. Same verification as #7. |
-| 9 | Our Story (`StoryCarCard.tsx`) | Photo gallery width was guessed from the window width and ignored the card's own padding, so photos overhung the card's right edge | 🟡 In progress | Card now measures itself and passes the exact width. Same verification as #7. |
+| 9 | Our Story (`StoryCarCard.tsx`) | Photo gallery width was guessed from the window width and ignored the card's own padding, so photos overhung the card's right edge | 🟢 Superseded | Card measured itself (2026-11-16). 2026-11-29: `StoryCarCard.tsx` removed by v2 slice 4 (row 22) — the timeline cards use slice 2's `CarPicture` inside a fixed-ratio box, so there is no width guess left to get wrong. |
 | 10 | Member car screen (`MemberEditScreen.tsx`, `CarCard.tsx`) | Prev/next arrows floated over the card; "Fun facts coming soon" placeholder on every card (App Review risk); long stories could be cut off | 🟡 In progress | One bottom bar (Reorder, "1 of N", Add); placeholder removed; each page scrolls. Keeps the 4:3 photo box from #6. Same verification as #7. |
 | 11 | Brand | Logo's cartoon cars resembled Pixar's Cars characters | 🟢 Resolved | Replaced 2026-11-16 with an original mark (a road branching into a family tree); app icon, adaptive icon, splash and favicon added. |
 | 12 | All inputs | Placeholder text too faint on a real iPhone (first Expo Go test) | 🟡 In progress | 2026-11-17: new `colors.placeholder` (#64748B, 4.8:1) on all 19 inputs. Root cause: onboarding used the iOS default grey; other screens used `colors.faint` (2.6:1). Needs Malcolm's eye on the phone. |
@@ -58,9 +58,12 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 16 | Add Car (v2 slice 2: `AddCarScreen.tsx`, `useCarForm.ts`, `carForm/CarFormParts.tsx`) | Replace the one long Add form with the approved 4-step sheet: whose/status → Year/Make/Model/Trim → photo + colour → story. Pre-filled with the member on screen | 🟢 Resolved | Built 2026-11-28. Live preview card on every step; each Year/Make/Model/Trim row opens a list and auto-advances to the next EMPTY row; "Type it in" for older/unlisted cars; Next is blocked only on step 2 (year/make/model). Rendered at 390/320 next to `hf-add-car`. Verified on iPhone (Expo Go) 2026-11-29. |
 | 17 | Edit Car (same files) | One scrolling form, same 4 groups (mockup `hf-edit-car`): photo hero, Whose & what, The car, The story, Remove this car | 🟢 Resolved | Built 2026-11-28. Edit pushes as a normal page ("‹ Back"); Add slides up as a sheet. Remove uses `ConfirmModal` (works on web). Verified on iPhone (Expo Go) 2026-11-29. |
 | 18 | Navigation | Add/Edit car existed as 3 routes (root `AddCar` + `AddCarForMember` in each tab stack) | 🟢 Resolved | Root cause of ＋ vs. Edit behaving differently (modal vs. push, different titles). Now ONE root route `AddCar` `{member?, car?}`; presentation is chosen per call (`car` → card, else modal). typecheck/tests/web/iOS bundle pass. |
-| 19 | Family Tree (v2 slice 3: `MyTreeScreen.tsx`, `FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Replace the member card grid with the approved generations canvas (mockup `hf-tree`) + a Tree / Members switch | 🟡 In progress | Built 2026-11-29. Root cause found: `parent_member_id` is never filled in by the app (Add member sends no reference name), so the layout also places people by relationship word (Mom/Dad up a row, Son/Daughter down, etc.) relative to the family's creator, and pairs you+spouse and Mom+Dad as couples — display only, nothing written. A real `parent_member_id` always wins; the canvas's "Add child" node writes one (existing column, no migration). Zoom: two-finger **pinch** (50–140%, keeps the spot between your fingers still) plus +/− buttons; drag to pan; opens at the zoom that fits (never under 80%) centred on you. Each person shows their first car **photos** (2 for one person, 3 for a couple, "+N" on the last; car icon in its colour when there is no photo). Members = the old grid + All cars. Round 2 after Malcolm's first iPhone look (2026-11-29). Needs Malcolm's Expo Go check of round 2. |
-| 20 | Member car screen pager at 320pt (`MemberEditScreen.tsx`) | At 320×568 the bottom pager bar + tab bar cut the car card off above Edit/Delete | 🟡 In progress | Root cause: the bar was its own ~69pt full-width row (12pt padding above/below 44pt buttons + border) stacked on the tab bar. Now a 44pt pill at the top of the page (Reorder · ‹ 1 of 5 ›), in the flow. A floating bottom pill was tried first and rejected: it covered Edit/Delete. Same change at 390pt (one behaviour, not two). Needs Malcolm's Expo Go check. |
-| 21 | Add child / Edit member sheets (`AddFamilyMemberModal.tsx`, `MemberEditModal.tsx`) | Malcolm, iPhone 2026-11-29: the keyboard covered the Name/Relationship boxes on "Add Malcolm's child" (saving still worked) | 🟡 In progress | Root cause: both are bottom-pinned sheets inside a React Native `Modal`, which does not move content out of the keyboard's way. Wrapped both in `KeyboardAvoidingView` (iOS "padding"), the same fix `PickerSheet` already used. Cannot be checked in the browser harness (no on-screen keyboard) — needs Malcolm's iPhone. |
+| 19 | Family Tree (v2 slice 3: `MyTreeScreen.tsx`, `FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Replace the member card grid with the approved generations canvas (mockup `hf-tree`) + a Tree / Members switch | 🟢 Resolved — verified on iPhone (Expo Go) 2026-11-29 (round 2, commit e8929a6) | Built 2026-11-29. Root cause found: `parent_member_id` is never filled in by the app (Add member sends no reference name), so the layout also places people by relationship word (Mom/Dad up a row, Son/Daughter down, etc.) relative to the family's creator, and pairs you+spouse and Mom+Dad as couples — display only, nothing written. A real `parent_member_id` always wins; the canvas's "Add child" node writes one (existing column, no migration). Zoom: two-finger **pinch** (50–140%, keeps the spot between your fingers still) plus +/− buttons; drag to pan; opens at the zoom that fits (never under 80%) centred on you. Each person shows their first car **photos** (2 for one person, 3 for a couple, "+N" on the last; car icon in its colour when there is no photo). Members = the old grid + All cars. Round 2 after Malcolm's first iPhone look (2026-11-29). Needs Malcolm's Expo Go check of round 2. |
+| 20 | Member car screen pager at 320pt (`MemberEditScreen.tsx`) | At 320×568 the bottom pager bar + tab bar cut the car card off above Edit/Delete | 🟢 Resolved — verified on iPhone 2026-11-29 | Root cause: the bar was its own ~69pt full-width row (12pt padding above/below 44pt buttons + border) stacked on the tab bar. Now a 44pt pill at the top of the page (Reorder · ‹ 1 of 5 ›), in the flow. A floating bottom pill was tried first and rejected: it covered Edit/Delete. Same change at 390pt (one behaviour, not two). Needs Malcolm's Expo Go check. |
+| 21 | Add child / Edit member sheets (`AddFamilyMemberModal.tsx`, `MemberEditModal.tsx`) | Malcolm, iPhone 2026-11-29: the keyboard covered the Name/Relationship boxes on "Add Malcolm's child" (saving still worked) | 🟢 Resolved — verified on iPhone 2026-11-29 | Root cause: both are bottom-pinned sheets inside a React Native `Modal`, which does not move content out of the keyboard's way. Wrapped both in `KeyboardAvoidingView` (iOS "padding"), the same fix `PickerSheet` already used. Cannot be checked in the browser harness (no on-screen keyboard) — needs Malcolm's iPhone. |
+| 22 | Our Story (v2 slice 4: `StorybookScreen.tsx`, `StoryTimelineParts.tsx`, `utils/storyTimeline.ts`) | Replace the "Arrange by" card feed (keepsake card on top) with the approved decade timeline, person filter chips, and the keepsake tile at the BOTTOM (mockup `hf-story`; Malcolm asked 2026-11-29) | 🟡 In progress | Built 2026-11-29. Oldest decade first; dream cars in a final "Someday" group (a wish, not a car the family had); cars with a story get the big photo card, the rest a compact row with "Add the story". Headline = years since the oldest real car · car count. Chips only when 2+ people have cars. Needs Malcolm's Expo Go check. |
+| 23 | Our Story → car screen (`MemberEditScreen.tsx`, route `MemberCarousel`) | Tapping a car on Our Story opened that person's FIRST car, not the one tapped (old screen did the same) | 🟡 In progress | Root cause: the route only took `member`. Added optional `carId` (no other caller changes); the screen jumps to it once, after the list loads. Harness: tapping the 2004 Accord now opens on "2 of 3". Needs Malcolm's iPhone check. |
+| 24 | Our Story — losing your place | Coming back from a car (or Edit) jumped the list back to the top | 🟡 In progress | Root cause: `useAllFamilyCars` sets `loading` on every refresh, the screen refreshes on every focus, and it replaced everything with a spinner each time (same pattern as slice 3's `useMembers`). Now only the first load shows the spinner. Harness: filter and scroll position kept after Back. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -70,6 +73,51 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-29 (evening) — v2 slice 4 built: Our Story decade timeline,
+  person chips, keepsake tile moved to the bottom (branch
+  `ui/v2-redesign`).** Rows 22–24. Slice 3 rows 19–21 marked verified
+  (Malcolm: slices 1–3 verified on his iPhone in Expo Go, round 2 =
+  commit e8929a6). No package or database changes.
+  - **Structure:** pure rules in `src/utils/storyTimeline.ts` (decade
+    grouping, "Someday" group for dream cars, headline, chips, card
+    text); pieces in `src/components/StoryTimelineParts.tsx` reusing
+    slice 2's `CarPicture` + `StatusBadge`. `StoryCarCard.tsx` removed
+    (only Our Story used it). The screen draws its own title + avatar
+    like the Tree tab (native header hidden for this one screen).
+  - **Root causes found and fixed:** (1) Our Story called `useFamily()`
+    (a Supabase fetch on every mount) → `useCurrentFamily()`. (2) The
+    screen blanked on every refresh → lost your place (row 24). (3)
+    Tapping a car opened the person's first car (row 23). (4) Found in
+    the 320pt screenshots: the timeline was clipped flush against the
+    chips, so cards looked like they slid under them → 8pt paper strip.
+  - **Deviations from `hf-story` (taste, flag for Malcolm):** one chip
+    per person, not couples ("Joe & Rose") — couples only exist as
+    display guesses on the tree; full names ("Grandpa Joe"); the status
+    badge is the gold one from slice 2 (mockup: indigo "Memory"); the
+    line under a car is "Grandpa Joe · in the family 5+ years" because
+    the database stores a duration, not "1977 – 1989" (years = a
+    migration); compact rows add an "Add the story" link (not in the
+    mockup); the "Tell me when printed books are ready" link left Our
+    Story (still on the keepsake preview page); "See ones like it for
+    sale" and the Edit link left the card (both still on the car
+    screen; long-press a card also opens Edit); multi-photo paging on
+    the card is gone (first photo shown; all photos on the car screen);
+    dream cars sit in a final "Someday" group, not in a decade.
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    74/74 (15 new timeline tests); web build 0; iOS JS bundle 0.
+    Headless Chrome at 390×844 and 320×568, Supabase faked, a 5-person
+    family with 8 cars (photos, no photos, a long title, a dream car), a
+    1-person family (no chips) and an empty family: decades in order,
+    Someday last, keepsake tile at the bottom, Malcolm chip filters,
+    tapping the 2004 Accord opens "2 of 3", Back keeps the filter and the
+    scroll position, "Add the story" opens Edit car; 0 page errors.
+  - **NOT verified:** real iPhone (Expo Go) — scroll feel, chip row
+    swiping, long-press, safe area at the top with the native header
+    gone, Nunito on device; the car screen's jump to the tapped car on a
+    real phone (web only here); real Supabase photos.
+  - Possible next round (not done): open Edit already scrolled to the
+    story box when coming from "Add the story".
 
 - **2026-11-29 (later) — slice 3 round 2, from Malcolm's first iPhone look**
   at commit d3c0664. His notes: car icon OK; Add child sheet hidden by the
