@@ -67,6 +67,10 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 25 | Settings (v2 slice 5: `SettingsScreen.tsx`, `components/settings/SettingsParts.tsx`, `components/settings/MembersSheet.tsx`) | Restyle to the approved mockup `hf-settings`: Nunito title + Done, profile card, Family and Privacy & help groups, Delete button at the bottom; opened from the avatar | 🟡 Built 2026-11-29 — needs Malcolm's Expo Go check | Now slides up as a modal (`presentation: 'modal'`, own header) like Add Car. Kept everything the Phase 4 shell did: legal links, support page, report-content / remove-member / deletion EMAIL requests, the red placeholder-email warning and the "photos can be opened by anyone with the link" line (texts unchanged). The inline member list moved into a Members sheet (tap a person → their cars). New: Invite link · Share (same message as the Tree's invite sheet). Profile card → your own cars. "Secure your family" banner built but hidden (two locks: `featureFlags.secureFamilyBannerEnabled` = false AND no add-email action until Phase 5); while hidden, the old "Signed in on this device only…" text sits in its place. Rendered at 390/320 next to the mockup with Supabase faked. |
 | 26 | Settings → Invite link (`services/familyInvite.ts`) | Root cause found while adding Share: RootNavigator's family copy keeps the OLD invite token after "Reset invite link" on the Tree (only the Tree screen's own `useFamily()` learns the new one), so sharing from Settings with it would send a dead link | 🟢 Resolved (harness) | Settings reads the live `invite_token` from the server on tap (one small read; members may read their family under RLS 0007). 3 unit tests. Harness: server token changed after start-up → the copied link carried the NEW token. Also: Settings no longer calls `useFamily()` (it re-fetched the family every time Settings opened); it uses the context like every other v2 screen. |
 | 27 | Settings — Family name row | Mockup shows "Family name ›" (rename) | 🔴 Open (deliberately not built) | Shown read-only. Renaming would need the family held in ONE shared place: today RootNavigator, the Tree screen and Settings each keep their own copy, so a rename would show the old name elsewhere until restart (same root cause as row 26). Do it as its own small slice: lift the family into a context with an update function. |
+| 28 | Member car screen (`MemberEditScreen.tsx`, `utils/carCarousel.ts`) | Malcolm, iPhone 2026-11-29: with 3 cars nothing showed there were more — he thought his card held one car until he swiped (the small "‹ 1 of 3 ›" pill at the top did not read as "swipe") | 🟡 Built 2026-11-29 — needs Expo Go check | Malcolm chose "peek + dots": with 2+ cars the card is 60pt narrower and centred, so the previous/next car's edge shows on both sides, and ● ○ ○ sits under the card (up to 8 cars; the pill stays). One car = unchanged full-width page. iOS/Android snap with `snapToInterval` (one car per swipe); web uses CSS scroll-snap. Geometry is pure + tested (car k centred at k × interval, last car reachable). Harness 390/320: Next arrow, swipe to the end and a half-swipe all land on the right car, 0 page errors. At 320×568 the dots sit below the fold (the peek still shows). NOT verifiable in the browser: native snap feel, momentum. |
+| 29 | Member car screen — losing your place | Coming back from Edit jumped to the FIRST car while the pill still said "2 of 3" | 🟢 Resolved (harness) | Same root cause as rows 22/24 (slice 4): `useCars` sets `loading` on every refresh, the screen refreshes on focus and swapped the list for a spinner, remounting it at car 1. Now only the first load spins. Harness: Edit the 2004 Accord (car 2) → Back → still car 2. |
+| 30 | Family Tree car photos (`FamilyTreeCanvas.tsx`, `utils/familyTreeLayout.ts`) | Malcolm, iPhone 2026-11-29: a person with 3 cars showed ONE photo and a dark "+1" tile — the 2nd photo was covered by the "+1". He wants every car visible. | 🟡 Built 2026-11-29 — needs Expo Go check | Root cause: a one-person node is 100pt wide, so only 2 photo tiles (44pt) fit, and the "+N" overlay was drawn ON the last tile. Now photos wrap (2 per row for one person, 3 for a couple) and the node grows taller; each generation starts below the tallest node above it, so nothing overlaps. Without extra rows every position is exactly as before (tested). Cap: 12 photos, then "+N" on the 12th, so one big collector can't push the next generation far down — say if you want no cap. 4 new layout tests. |
+| 31 | Family Tree → "Reset invite link" error text | Showed "[object Object]" | 🟢 Resolved (UI part) | The Tree's own error helper printed Supabase's error object. One shared `utils/describeError.ts` (message + code) now used by Tree, Add Car and the car screen. The underlying failure is release-gate Phase 2A: migration 0009 (see the progress file, Session 6). |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -76,6 +80,23 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-29 (late) — slice 5 iPhone feedback, round 1.** Malcolm:
+  Settings applied fine; three findings. Rows 28–31.
+  1. Car screen gave no hint of more cars → peek + dots (his choice).
+     Also fixed: Back from Edit returned to car 1 (row 29).
+  2. Tree showed 1 photo + a "+1" for 3 cars → every car shows; photos
+     wrap and nodes/rows grow (his ask: "see thumbnails for all cars").
+  3. "Reset invite link" → "[object Object]": the text is fixed here; the
+     cause is release-gate (migration 0009, separate commit, needs to be
+     run on live Supabase).
+  - Also answered: the invite link opens the live web app, which still
+    runs `main` (old tabs: Family Tree · Our Story · Add Car, no Tree /
+    Members switch). Expected until v2 is merged.
+  - Verified: typecheck 0; lint 0 errors / 6 known warnings; jest 90/90;
+    web build 0; iOS bundle 0; harness 390/320, 0 page errors.
+  - NOT verified: native swipe/snap feel and the dots on the iPhone; the
+    taller tree nodes with real photos; 0009 on live.
 
 - **2026-11-29 (night) — v2 slice 5 built: Settings restyle (mockup
   `hf-settings`).** UI track only. Rows 25–27.

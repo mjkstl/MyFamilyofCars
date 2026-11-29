@@ -24,6 +24,7 @@ import { CARS_COLLECTION_CONFIG } from '@/config/collectionTypes';
 import { trackEvent } from '@/services/analytics';
 import { buildInviteUrl, shareInvite } from '@/utils/inviteLink';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
+import { describeError } from '@/utils/describeError';
 
 // ReorderCars lives on the root stack, one level above this screen's own
 // TreeStack — composing both param lists lets navigation.navigate(...)
@@ -34,9 +35,6 @@ type Nav = CompositeNavigationProp<
   NativeStackNavigationProp<RootStackParamList>
 >;
 
-function describeError(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 export default function MyTreeScreen() {
   const navigation = useNavigation<Nav>();
@@ -115,6 +113,8 @@ export default function MyTreeScreen() {
     });
     return map;
   }, [allCars]);
+  // Car counts make nodes with many cars taller (photos wrap).
+  const carCounts = useMemo(() => new Map([...carSummary].map(([id, sum]) => [id, sum.count])), [carSummary]);
   const summaryOf = (memberId: string): MemberCarSummary => carSummary.get(memberId) ?? { count: 0, color: null, thumbs: [] };
 
   // Relationship words were typed by the family's creator, so the tree is
@@ -128,8 +128,9 @@ export default function MyTreeScreen() {
         anchorId,
         addChildForId: currentMember?.id ?? null,
         focusMemberId: currentMember?.id ?? null,
+        carCounts,
       }),
-    [members, anchorId, currentMember?.id],
+    [members, anchorId, currentMember?.id, carCounts],
   );
 
   // v2: Add Car is a root-level modal (also opened by the centre ＋),

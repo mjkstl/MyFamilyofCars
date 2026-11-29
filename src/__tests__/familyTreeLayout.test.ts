@@ -1,4 +1,4 @@
-import { generationDelta, layoutFamilyTree, relationshipWord, TREE, type TreeLayout } from '@/utils/familyTreeLayout';
+import { generationDelta, layoutFamilyTree, nodeHeightFor, relationshipWord, thumbRows, thumbsPerRow, TREE, type TreeLayout } from '@/utils/familyTreeLayout';
 import type { Member } from '@/types/database';
 
 let seq = 0;
@@ -105,6 +105,43 @@ describe('layoutFamilyTree', () => {
     const me = person('Malcolm');
     const layout = layoutFamilyTree({ members: [me, person('Pat', 'Godmother')], anchorId: me.id });
     expect(row(layout, 'Pat')).toBe(row(layout, 'Malcolm'));
+  });
+});
+
+describe('every car shows on the tree (photos wrap, 2026-11-29)', () => {
+  it('2 photos per row for one person, 3 for a couple', () => {
+    expect(thumbsPerRow(TREE.soloWidth)).toBe(2);
+    expect(thumbsPerRow(TREE.coupleWidth)).toBe(3);
+  });
+  it('rows grow with cars, capped at maxThumbs', () => {
+    expect(thumbRows(0, TREE.soloWidth)).toBe(1);
+    expect(thumbRows(2, TREE.soloWidth)).toBe(1);
+    expect(thumbRows(3, TREE.soloWidth)).toBe(2);
+    expect(thumbRows(3, TREE.coupleWidth)).toBe(1);
+    expect(thumbRows(50, TREE.soloWidth)).toBe(TREE.maxThumbs / 2);
+    expect(nodeHeightFor(3, TREE.soloWidth)).toBe(TREE.nodeHeight + TREE.thumbH + TREE.thumbGap);
+  });
+  it('without car counts every position is exactly as before', () => {
+    const fam = [person('Malcolm', 'Me'), person('Dad', 'Dad'), person('Leo', 'Son')];
+    const before = layoutFamilyTree({ members: fam, anchorId: fam[0].id });
+    expect(before.nodes.every((n) => n.height === TREE.nodeHeight)).toBe(true);
+    expect(row(before, 'Dad')).toBe(0);
+    expect(row(before, 'Malcolm')).toBe(1);
+    expect(row(before, 'Leo')).toBe(2);
+  });
+  it('a 3-car person gets a taller node and the next generation moves down, no overlap', () => {
+    const fam = [person('Malcolm', 'Me'), person('Dad', 'Dad'), person('Leo', 'Son')];
+    const counts = new Map([[fam[0].id, 3]]);
+    const plain = layoutFamilyTree({ members: fam, anchorId: fam[0].id });
+    const tall = layoutFamilyTree({ members: fam, anchorId: fam[0].id, carCounts: counts });
+    const extra = TREE.thumbH + TREE.thumbGap;
+    expect(nodeWith(tall, 'Malcolm').height).toBe(TREE.nodeHeight + extra);
+    expect(nodeWith(tall, 'Dad').y).toBe(nodeWith(plain, 'Dad').y);
+    expect(nodeWith(tall, 'Malcolm').y).toBe(nodeWith(plain, 'Malcolm').y);
+    expect(nodeWith(tall, 'Leo').y).toBe(nodeWith(plain, 'Leo').y + extra);
+    const m = nodeWith(tall, 'Malcolm');
+    expect(nodeWith(tall, 'Leo').y).toBeGreaterThan(m.y + m.height);
+    expect(tall.height).toBe(plain.height + extra);
   });
 });
 

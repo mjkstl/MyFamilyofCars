@@ -48,7 +48,32 @@ export const TREE = {
   gap: 12,
   padding: 20,
   line: 2,
+  /** Car photo tiles on a node (FamilyTreeCanvas draws them). */
+  thumbW: 44,
+  thumbH: 30,
+  thumbGap: 4,
+  /** Photos wrap onto more rows so EVERY car shows (Malcolm, iPhone
+   * 2026-11-29: "people will need to see the car thumbnails for all
+   * cars"). Past this many the last tile says "+N", so one prolific
+   * collector can't push the next generation off screen. */
+  maxThumbs: 12,
 } as const;
+
+/** Photo tiles per row: 2 across one person's node, 3 across a couple's. */
+export function thumbsPerRow(nodeWidth: number): number {
+  return Math.max(1, Math.floor((nodeWidth - 8 + TREE.thumbGap) / (TREE.thumbW + TREE.thumbGap)));
+}
+
+/** Rows of photo tiles a node needs for `carCount` cars (at least 1). */
+export function thumbRows(carCount: number, nodeWidth: number): number {
+  const shown = Math.min(Math.max(0, carCount), TREE.maxThumbs);
+  return Math.max(1, Math.ceil(shown / thumbsPerRow(nodeWidth)));
+}
+
+/** Node height: the base height plus one tile row per extra row of cars. */
+export function nodeHeightFor(carCount: number, nodeWidth: number): number {
+  return TREE.nodeHeight + (thumbRows(carCount, nodeWidth) - 1) * (TREE.thumbH + TREE.thumbGap);
+}
 
 const PARENT_WORDS = new Set(['dad', 'father', 'mom', 'mother', 'mum', 'parent', 'stepdad', 'stepmom', 'stepfather', 'stepmother']);
 const GRANDPARENT_WORDS = new Set(['grandpa', 'grandfather', 'grandma', 'grandmother', 'granddad', 'grandad', 'granny', 'nana', 'papa', 'grandparent']);
@@ -117,6 +142,8 @@ export interface TreeNode {
   x: number;
   y: number;
   width: number;
+  /** Grows with extra rows of car photos (see nodeHeightFor). */
+  height: number;
 }
 
 /** A straight line segment, already in canvas points. */
@@ -145,9 +172,12 @@ export interface TreeLayoutInput {
   addChildForId?: string | null;
   /** Usually you: reported back as `focusX`. */
   focusMemberId?: string | null;
+  /** Cars per member id — makes nodes with many cars taller. Optional:
+   * without it every node is the base height (as before). */
+  carCounts?: ReadonlyMap<string, number>;
 }
 
-export function layoutFamilyTree({ members, anchorId, addChildForId, focusMemberId }: TreeLayoutInput): TreeLayout {
+export function layoutFamilyTree({ members, anchorId, addChildForId, focusMemberId, carCounts }: TreeLayoutInput): TreeLayout {
   const byId = new Map(members.map((m) => [m.id, m]));
   const order = new Map(members.map((m, i) => [m.id, i]));
   const anchor = (anchorId && byId.get(anchorId)) || members[0] || null;
@@ -201,7 +231,12 @@ export function layoutFamilyTree({ members, anchorId, addChildForId, focusMember
       x: 0,
       y: 0,
       width: fresh.length > 1 ? TREE.coupleWidth : TREE.soloWidth,
+      height: TREE.nodeHeight,
     };
+    node.height = nodeHeightFor(
+      fresh.reduce((sum, m) => sum + (carCounts?.get(m.id) ?? 0), 0),
+      node.width,
+    );
     fresh.forEach((m) => nodeOfMember.set(m.id, node));
     nodes.push(node);
   };
@@ -266,6 +301,7 @@ export function layoutFamilyTree({ members, anchorId, addChildForId, focusMember
       x: 0,
       y: 0,
       width: TREE.addWidth,
+      height: TREE.nodeHeight,
     };
     nodes.push(add);
     parentNodeOf.set(add.id, addParentNode);
@@ -284,6 +320,18 @@ export function layoutFamilyTree({ members, anchorId, addChildForId, focusMember
   childrenOf.forEach((list) => list.sort((a, b) => rank(a) - rank(b)));
 
   const minGeneration = nodes.length ? Math.min(...nodes.map((n) => n.generation)) : 0;
+  // Each generation starts below the TALLEST node of the one above, so a
+  // person with many cars pushes the next row down instead of overlapping
+  // it. With base-height nodes this is exactly the old fixed rowHeight.
+  const maxGeneration = nodes.length ? Math.max(...nodes.map((n) => n.generation)) : 0;
+  const rowTop = new Map<number, number>();
+  let rowCursor = TREE.padding;
+  for (let g = minGeneration; g <= maxGeneration; g++) {
+    rowTop.set(g, rowCursor);
+    const inRow = nodes.filter((n) => n.generation === g);
+    const tallest = inRow.length ? Math.max(...inRow.map((n) => n.height)) : TREE.nodeHeight;
+    rowCursor += TREE.rowHeight + (tallest - TREE.nodeHeight);
+  }
   const subtreeWidth = new Map<string, number>();
   const measure = (node: TreeNode): number => {
     const kids = childrenOf.get(node.id) ?? [];
@@ -295,7 +343,7 @@ export function layoutFamilyTree({ members, anchorId, addChildForId, focusMember
   const place = (node: TreeNode, left: number) => {
     const w = subtreeWidth.get(node.id) ?? node.width;
     node.x = left + (w - node.width) / 2;
-    node.y = TREE.padding + (node.generation - minGeneration) * TREE.rowHeight;
+    node.y = rowTop.get(node.generation) ?? TREE.padding;
     const kids = childrenOf.get(node.id) ?? [];
     const kidsWidth = kids.reduce((sum, k) => sum + (subtreeWidth.get(k.id) ?? 0), 0) + TREE.gap * Math.max(0, kids.length - 1);
     let cursor = left + (w - kidsWidth) / 2;
@@ -352,7 +400,7 @@ export function layoutFamilyTree({ members, anchorId, addChildForId, focusMember
   });
 
   const width = nodes.length ? Math.max(...nodes.map((n) => n.x + n.width)) + TREE.padding : TREE.padding * 2;
-  const height = nodes.length ? Math.max(...nodes.map((n) => n.y)) + TREE.nodeHeight + TREE.padding : TREE.padding * 2;
+  const height = nodes.length ? Math.max(...nodes.map((n) => n.y + n.height)) + TREE.padding : TREE.padding * 2;
   const focusNode = focusMemberId ? nodeOfMember.get(focusMemberId) : undefined;
 
   return { nodes, lines, width, height, focusX: focusNode ? focusNode.x + focusNode.width / 2 : null };

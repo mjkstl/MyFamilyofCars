@@ -14,7 +14,7 @@ import {
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { TREE, type TreeLayout, type TreeNode } from '@/utils/familyTreeLayout';
+import { TREE, thumbsPerRow, type TreeLayout, type TreeNode } from '@/utils/familyTreeLayout';
 import { getColorHex, isLightHex, softTint } from '@/utils/carColors';
 import { initialsFor } from '@/utils/initials';
 import { colors, font } from '@/theme/tokens';
@@ -122,16 +122,17 @@ export interface MemberCarSummary {
   thumbs: CarThumb[];
 }
 
-/** Most photos a node can show; the last one says "+N" when there are
- * more. How many actually fit depends on the node's width (thumbsFor). */
-export const THUMBS_SHOWN = 3;
-const THUMB_W = 44;
-const THUMB_H = 30;
-const THUMB_GAP = 4;
+/** Most photos a node shows (every car up to this; the last tile says
+ * "+N" beyond it). Photos wrap: 2 per row for one person, 3 for a
+ * couple — the layout makes the node taller to fit (nodeHeightFor). */
+export const THUMBS_SHOWN = TREE.maxThumbs;
+const THUMB_W = TREE.thumbW;
+const THUMB_H = TREE.thumbH;
+const THUMB_GAP = TREE.thumbGap;
 
-/** Photos that fit across a node: 2 for one person, 3 for a couple. */
+/** Photos per row across a node: 2 for one person, 3 for a couple. */
 export function thumbsFor(nodeWidth: number): number {
-  return Math.max(1, Math.min(THUMBS_SHOWN, Math.floor((nodeWidth - 8 + THUMB_GAP) / (THUMB_W + THUMB_GAP))));
+  return thumbsPerRow(nodeWidth);
 }
 
 function Thumb({ thumb, more }: { thumb: CarThumb; more: number }) {
@@ -199,13 +200,18 @@ function PeopleNode({
   const includesYou = people.some((m) => m.id === currentMemberId);
   const total = people.reduce((sum, m) => sum + summaryOf(m.id).count, 0);
   // A couple shows the first person's cars first, then the partner's.
-  const thumbs = people.flatMap((m) => summaryOf(m.id).thumbs).slice(0, thumbsFor(node.width));
+  // Every car (up to THUMBS_SHOWN), wrapping onto more rows. Before
+  // 2026-11-29 only 2 fitted one person and a dark "+1" COVERED the 2nd
+  // photo, so a 3-car person looked like they had one car.
+  const thumbs = people.flatMap((m) => summaryOf(m.id).thumbs).slice(0, THUMBS_SHOWN);
+  const perRow = thumbsFor(node.width);
+  const rowWidth = Math.min(thumbs.length, perRow) * (THUMB_W + THUMB_GAP) - THUMB_GAP;
   const name = people.map((m) => m.display_name).join(' & ');
 
   // Each person is their own button (a couple = two buttons), so a
   // screen reader and a thumb can reach either one. Long-press edits.
   return (
-    <View style={[styles.node, { left: node.x, top: node.y, width: node.width }]}>
+    <View style={[styles.node, { left: node.x, top: node.y, width: node.width, height: node.height }]}>
       <View style={styles.avatarRow}>
         {people.map((m, i) => (
           <Pressable
@@ -236,7 +242,7 @@ function PeopleNode({
           {includesYou ? <Text style={styles.youTag}> · you</Text> : null}
         </Text>
         {total > 0 ? (
-          <View style={styles.thumbRow}>
+          <View style={[styles.thumbRow, { width: rowWidth }]}>
             {thumbs.map((t, i) => (
               <Thumb key={t.id} thumb={t} more={i === thumbs.length - 1 ? total - thumbs.length : 0} />
             ))}
@@ -529,7 +535,7 @@ const styles = StyleSheet.create({
   // White backing so the connector line (which starts under the avatar)
   // runs BEHIND the name and photos instead of through them.
   labelBlock: { alignItems: 'center', marginTop: 2, maxWidth: '100%', backgroundColor: colors.surface, borderRadius: 6, paddingHorizontal: 4, paddingBottom: 2 },
-  thumbRow: { flexDirection: 'row', gap: THUMB_GAP, marginTop: 4 },
+  thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: THUMB_GAP, marginTop: 4 },
   thumb: {
     width: THUMB_W,
     height: THUMB_H,

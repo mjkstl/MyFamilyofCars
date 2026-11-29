@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   ActivityIndicator,
+  Platform,
   Pressable,
   useWindowDimensions,
 } from 'react-native';
@@ -19,6 +20,8 @@ import { supabase } from '@/lib/supabase';
 import CarCard from '@/components/CarCard';
 import ConfirmModal from '@/components/ConfirmModal';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
+import { describeError } from '@/utils/describeError';
+import { GAP, MAX_DOTS, carouselGeometry, indexForOffset, offsetForIndex } from '@/utils/carCarousel';
 import type { Car, CarFact } from '@/types/database';
 
 type Props = {
@@ -39,9 +42,6 @@ export default function MemberEditScreen({ route, navigation }: Props) {
   const [pageIndex, setPageIndex] = useState(0);
   const listRef = useRef<FlatList>(null);
   const { width: pageWidth } = useWindowDimensions();
-  // The card fills the phone's width (minus a margin) but stops growing
-  // at 440 so it stays a readable card on tablets and desktop web.
-  const cardWidth = Math.min(pageWidth - space.lg * 2, 440);
 
   // Edits, deletes, and reassignments all happen on a screen pushed ON TOP
   // of this one — React Navigation keeps this screen mounted underneath
@@ -89,15 +89,19 @@ export default function MemberEditScreen({ route, navigation }: Props) {
       await deleteCar(deleteTarget.id);
       setDeleteTarget(null);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : String(err));
+      setDeleteError(describeError(err));
     } finally {
       setDeleting(false);
     }
   };
 
+  // One car: full-width page (as before). 2+ cars: narrower centred
+  // card with the neighbours peeking in + dots (see utils/carCarousel).
+  const geo = carouselGeometry(pageWidth, cars.length);
+
   const goToPage = (index: number) => {
     const clamped = Math.max(0, Math.min(index, cars.length - 1));
-    listRef.current?.scrollToIndex({ index: clamped, animated: true });
+    listRef.current?.scrollToOffset({ offset: offsetForIndex(clamped, geo.interval), animated: true });
     setPageIndex(clamped);
   };
 
@@ -113,10 +117,13 @@ export default function MemberEditScreen({ route, navigation }: Props) {
     if (index > 0) {
       // Next frame: the FlatList must have laid out before it can scroll.
       requestAnimationFrame(() => {
-        listRef.current?.scrollToIndex({ index, animated: false });
+        listRef.current?.scrollToOffset({ offset: offsetForIndex(index, geo.interval), animated: false });
         setPageIndex(index);
       });
     }
+    // geo.interval only changes with the screen width; reading it here
+    // must not re-run the one-time jump.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carId, cars]);
 
   const closeDelete = () => {
@@ -126,7 +133,12 @@ export default function MemberEditScreen({ route, navigation }: Props) {
 
   const addCar = () => navigation.navigate('AddCar', { member });
 
-  if (loading) {
+  // Root cause of landing back on the FIRST car after Edit: this screen
+  // refreshes on every focus, `useCars` sets `loading` on every refresh,
+  // and the whole list was swapped for a spinner — remounting it at car 1
+  // while the pill still said "2 of 3". Only the first load spins now
+  // (same fix as Our Story in slice 4).
+  if (loading && cars.length === 0) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -195,29 +207,54 @@ export default function MemberEditScreen({ route, navigation }: Props) {
         <FlatList
           ref={listRef}
           horizontal
-          pagingEnabled
           data={cars}
           keyExtractor={(c) => c.id}
           showsHorizontalScrollIndicator={false}
           scrollEventThrottle={32}
+          // One full page per car when there is one car; otherwise snap
+          // to each centred card. iOS/Android snap with snapToInterval;
+          // the web build uses CSS scroll-snap (react-native-web passes
+          // these style keys through — it uses them for pagingEnabled).
+          pagingEnabled={!geo.several}
+          snapToInterval={geo.several ? geo.interval : undefined}
+          decelerationRate={geo.several ? 'fast' : 'normal'}
+          disableIntervalMomentum
+          style={geo.several && Platform.OS === 'web' ? (webSnap as object) : undefined}
+          contentContainerStyle={geo.several ? { paddingHorizontal: geo.edgePadding } : undefined}
           // onScroll (not only onMomentumScrollEnd) keeps "2 of 5" right
           // on web too, where momentum events do not fire reliably.
           onScroll={(e) => {
-            const index = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
-            if (index !== pageIndex && index >= 0 && index < cars.length) setPageIndex(index);
+            const index = indexForOffset(e.nativeEvent.contentOffset.x, geo.interval, cars.length);
+            if (index !== pageIndex) setPageIndex(index);
           }}
-          getItemLayout={(_data, index) => ({ length: pageWidth, offset: pageWidth * index, index })}
-          renderItem={({ item }) => (
+          getItemLayout={(_data, index) => ({
+            length: geo.interval,
+            offset: geo.edgePadding + geo.interval * index,
+            index,
+          })}
+          renderItem={({ item, index }) => (
             // Each page scrolls vertically on its own, so a long story is
             // never cut off by the bottom bar on a small phone.
-            <ScrollView style={{ width: pageWidth }} contentContainerStyle={[styles.page, hasSeveral && styles.pageWithPill]} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={[
+                { width: geo.interval },
+                geo.several && Platform.OS === 'web' ? (webSnapItem as object) : null,
+              ]}
+              contentContainerStyle={[
+                styles.page,
+                hasSeveral && styles.pageWithPill,
+                geo.several && styles.pagePeek,
+              ]}
+              showsVerticalScrollIndicator={false}
+            >
               <CarCard
                 car={item}
                 fact={factsByCarId[item.id] ?? null}
-                width={cardWidth}
+                width={geo.cardWidth}
                 onEdit={() => handleEditCar(item)}
                 onDelete={() => setDeleteTarget(item)}
               />
+              {geo.several && cars.length <= MAX_DOTS ? <PageDots count={cars.length} active={index} /> : null}
             </ScrollView>
           )}
         />
@@ -254,6 +291,25 @@ export default function MemberEditScreen({ route, navigation }: Props) {
   );
 }
 
+/** Web-only scroll-snap styles (not in React Native's style types). */
+const webSnap = { scrollSnapType: 'x mandatory' };
+const webSnapItem = { scrollSnapAlign: 'center' };
+
+/**
+ * ● ○ ○ under each card. Each page draws its own dots with its own index,
+ * so they are always right for the card they sit under. Hidden from
+ * screen readers — the pill above already says "Car 2 of 3".
+ */
+function PageDots({ count, active }: { count: number; active: number }) {
+  return (
+    <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={[styles.dot, i === active && styles.dotActive]} />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
@@ -274,6 +330,11 @@ const styles = StyleSheet.create({
   emptyButtonText: { color: colors.white, fontWeight: '700', fontSize: font.label },
   // The pill above already spaces the card from the header.
   pageWithPill: { paddingTop: space.sm },
+  // Peek mode: the item is card + GAP wide; GAP/2 each side, card centred.
+  pagePeek: { paddingHorizontal: GAP / 2 },
+  dots: { flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 6, marginTop: space.md },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.borderStrong },
+  dotActive: { width: 20, backgroundColor: colors.primary },
   pillDock: { alignItems: 'center', paddingTop: space.xs },
   pill: {
     flexDirection: 'row',

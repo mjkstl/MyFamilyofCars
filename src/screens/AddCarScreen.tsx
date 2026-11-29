@@ -39,6 +39,7 @@ import { openVehicleSearch } from '@/utils/vehicleSearch';
 import { shareInvite } from '@/utils/inviteLink';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 import type { Car, Member } from '@/types/database';
+import { describeError } from '@/utils/describeError';
 
 /**
  * Add Car and Edit Car (v2 slice 2, approved mockups `hf-add-car` and
@@ -55,11 +56,6 @@ import type { Car, Member } from '@/types/database';
  */
 type AddCarRoute = RouteProp<RootStackParamList, 'AddCar'>;
 
-function describeError(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
-  return String(err);
-}
 
 function formatOrdinal(value: number): string {
   const suffix = value % 100 >= 11 && value % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[value % 10] ?? 'th';
