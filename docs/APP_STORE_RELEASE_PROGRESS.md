@@ -111,10 +111,13 @@ original request is lost.
       rule)*
   - [x] **Phase 2A — Family access lockdown: COMPLETE and verified
         live 2026-11-17** (migrations 0007 + 0008; see Session 3).
-    - [ ] **Follow-up found 2026-11-29 (Session 6): "Reset invite
-          link" fails on live** — `0009_fix_invite_rotation_search_path.sql`
-          written and passing locally (19/19); NOT yet applied to live
-          Supabase. Rotation was never checked live in Session 3.
+    - [x] **Follow-up found 2026-11-29 (Session 6): "Reset invite
+          link" failed on live** — `0009_fix_invite_rotation_search_path.sql`
+          (19/19 locally). **Applied and verified live 2026-11-29:**
+          pgcrypto confirmed in schema `extensions`; the function now
+          runs with `search_path = public, extensions` (SECURITY DEFINER
+          kept); on Malcolm's iPhone, Reset invite link → Share → join
+          with the new link all worked.
     - [x] New migration `0007_secure_family_invite_access.sql`:
           - Drops the broad `"families can be found by invite code"`
             policy (`invite_code is not null` was true for every row —
@@ -247,7 +250,7 @@ original request is lost.
 what's next, anything discovered that changes the plan.)*
 
 - **Session 6 — 2026-11-29. Phase 2A follow-up: invite reset broken on
-  live (migration 0009).**
+  live (migration 0009) — FIXED, applied and verified live 2026-11-29.**
   - **Found by Malcolm on his iPhone** (UI v2 slice 5 testing): Family
     Tree → Invite → "Reset invite link" showed a red "[object Object]"
     and no new link.
@@ -269,9 +272,14 @@ what's next, anything discovered that changes the plan.)*
   - **Verified locally (Postgres 16):** without 0009 → 16/19 (the exact
     live error reproduced); with 0009 → 19/19; 0009 run twice → OK; old
     test layout (pgcrypto in public) → 19/19.
-  - **NOT verified:** live Supabase. Malcolm runs a read-only check
-    (where pgcrypto lives), then 0009 in the SQL editor, then resets the
-    link on his phone and joins with the new link (old link must fail).
+  - **Applied and verified live 2026-11-29.** Read-only check first:
+    pgcrypto is in schema `extensions`. 0009 run in the SQL editor
+    (applied by Larry via Claude in Chrome, with Malcolm's OK); the
+    function now shows `search_path=public, extensions`, SECURITY DEFINER
+    kept. On Malcolm's iPhone (Expo Go): Reset invite link → Share →
+    join with the new link all worked. Not separately reported: that the
+    OLD link is now refused (0007 rotation clears it by design; worth one
+    check with an old link during Phase 10 regression).
   - Lesson: any SECURITY DEFINER function with a pinned search_path that
     calls an extension function needs `extensions` in its search_path.
     Checked: 0007's rotation function is the only one today.
