@@ -242,6 +242,25 @@ original request is lost.
 *(Newest entry at the top. Each entry: date, what was completed/verified,
 what's next, anything discovered that changes the plan.)*
 
+- **Session 5 — 2026-11-28. Phase 0 (Expo SDK 52 → 58) MERGED AND
+  VERIFIED.**
+  - Malcolm's Expo Go test on a real iPhone passed.
+  - Re-verified in a fresh clone of `chore/expo-sdk-upgrade` (dd85e49)
+    before merge: `npm ci` applied the draggable-flatlist patch ✔,
+    typecheck 0 errors, lint 0 errors / 6 known warnings, 25/25 tests,
+    `expo export --platform web` succeeded.
+  - PR #1 opened; GitHub CI ("Build and export web") green; merged into
+    `main` as 5336939 (merge commit keeps the one-commit-per-SDK history).
+    CI on `main` green and the Vercel production deploy reported success.
+  - **Not verified from the sandbox:** opening the live Vercel site in a
+    browser, and an Expo Go run of `main` itself (same code as the tested
+    branch, so low risk).
+  - **Malcolm:** in GitHub Desktop switch to `main`, Fetch, Pull, then
+    `npm ci`.
+  - UI track, same day: v2 redesign approved (see `docs/UI_ITERATION_NOTES.md`
+    and the project doc `claude/ui-v2-direction.md`). Next: build v2 in
+    slices on `ui/v2-redesign`; release-gate next: Phase 2B.
+
 - **Session 4 — 2026-11-17. Expo SDK 52 → 58 ("Phase 0"), on branch
   `chore/expo-sdk-upgrade` (not merged).**
   - **Plan changes from Malcolm:** Apple Developer Program deferred until

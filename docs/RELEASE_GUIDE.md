@@ -21,7 +21,7 @@ who does it." Detail and evidence live in two companion files:
 
 | Area | Status | Proof |
 |---|---|---|
-| **Expo SDK 52 → 58** | **Done on branch `chore/expo-sdk-upgrade`, not merged yet** | One commit per version (53, 54, 55, 56, 57, 58). After each: clean install, typecheck, lint, 10 tests, web build and an iPhone JavaScript bundle all pass. **Not yet verified on a real iPhone** — that is your Expo Go test (section 3). |
+| **Expo SDK 52 → 58** | **Done — merged to `main` 2026-11-28 (PR #1)** | One commit per version (53–58). Passed Malcolm's Expo Go test on a real iPhone; before merge: clean install, typecheck, lint, 25 tests and web build all pass; GitHub CI and Vercel deploy green after merge. |
 | Family access lockdown (Phase 2A) | **Done and verified live** | Migration 0008 applied 2026-11-17; 8 of 8 live checks pass (stranger sees nothing, no join without an invite, valid invite joins, no test rows left behind) |
 | AI photo check off (Phase 3) | Done | Flag in `src/config/featureFlags.ts`; no network call when off |
 | Tooling (Phase 1) | Done | typecheck, lint, test, web build all exit 0 |
@@ -152,7 +152,7 @@ Order matters: each row assumes the ones above it are done.
 
 | # | Work | Track | Type of decision | Notes |
 |---|---|---|---|---|
-| 1 | **Expo SDK 52 → 58** | Release gate ("Phase 0") | Sequencing | **Code done** on `chore/expo-sdk-upgrade` (see Session 4 in the progress file). Left: Malcolm's Expo Go test (section 3), then merge. |
+| 1 | **Expo SDK 52 → 58** | Release gate ("Phase 0") | Sequencing | **DONE** — tested on iPhone and merged 2026-11-28 (Session 5 in the progress file). |
 | 2 | **Phase 2B — private photos** | Release gate | **Architectural** | Today the `car-photos` bucket is public: anyone with a photo link can view it, and any signed-in session can upload or overwrite. Needs: private bucket, per-family paths, signed links, a backfill of existing photos, server-side size/type limits. Must be tested against live Supabase — cannot be fully verified in a sandbox. Can be tested in Expo Go. |
 | 3 | Phase 4 — finish Settings + legal pages | Release gate | Sequencing | Shell exists (section 7). Left: real support email, legal review. |
 | 4 | **Phase 5 — email sign-in (magic link) + "Secure your family"** | Release gate | **Architectural** | Today identity is an anonymous session stored on the device: delete the app and the family is unreachable. Claim flow must keep the same user id so nothing is duplicated. Magic-link emails need a link that opens the app; in Expo Go that link is different from a real build, so the design must handle both. |

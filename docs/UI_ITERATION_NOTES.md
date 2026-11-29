@@ -63,6 +63,18 @@ them — so the history of what broke and why stays visible.)*
 what's still open, anything discovered that changes how a screen should be
 approached.)*
 
+- **2026-11-28 — v2 redesign APPROVED as-is (design only, no code yet).**
+  Flows: https://claude.ai/artifact/5FANRbaPnocqZXA2K1W4LR · Wireframes and
+  iPhone mockups: https://claude.ai/artifact/DtAFXcaQpMRzY6N5Estfmi. Bolt
+  mockups were unavailable, so the approved mockups are now the design source
+  of truth for Onboarding, Family Tree, Add/Edit Car, Our Story and Settings
+  (supersedes item #4's Bolt comparison for those screens). Key changes:
+  tabs Tree · centre ＋ · Our Story (architectural: navigation), avatar →
+  Settings on every tab (architectural), 4-step Add Car sheet, generations
+  tree canvas, decade timeline, "warm family album" look with Nunito display
+  font (package change needs review first). Build order and details: project
+  doc `claude/ui-v2-direction.md`.
+
 - **2026-11-17 — first real-iPhone feedback (Expo Go, SDK 58 branch).**
   Rows 12 and 13 added and worked. Pattern worth remembering: things that
   look fine in a desktop browser (placeholder grey, typing a year) read
