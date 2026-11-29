@@ -39,3 +39,27 @@ export function getColorHex(colorName: string | null | undefined): string {
   const match = CAR_COLORS.find((c) => c.name.toLowerCase() === colorName.toLowerCase());
   return match?.hex ?? (colorName.startsWith('#') ? colorName : '#D1D5DB');
 }
+
+/** True for pale colours (white, silver, beige…) that need a darker
+ * backdrop or an outline so they stay visible on white/paper. Uses the
+ * usual perceived-brightness weights (0.299 R + 0.587 G + 0.114 B). */
+export function isLightHex(hex: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 180;
+}
+
+/** A very light version of a colour (88% white), for the background
+ * behind a car picture — e.g. #DC2626 red → a soft pink. */
+export function softTint(hex: string, whiteShare = 0.88): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#F3EEE6';
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * whiteShare);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(mix);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1).toUpperCase()}`;
+}

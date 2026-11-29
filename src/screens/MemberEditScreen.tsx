@@ -76,7 +76,7 @@ export default function MemberEditScreen({ route, navigation }: Props) {
   }, [cars]);
 
   const handleEditCar = (car: Car) => {
-    navigation.navigate('AddCarForMember', { member, car });
+    navigation.navigate('AddCar', { member, car });
   };
 
   // Alert.alert() with multiple buttons is a silent no-op on React Native
@@ -106,7 +106,7 @@ export default function MemberEditScreen({ route, navigation }: Props) {
     setDeleteError(null);
   };
 
-  const addCar = () => navigation.navigate('AddCarForMember', { member });
+  const addCar = () => navigation.navigate('AddCar', { member });
 
   if (loading) {
     return (

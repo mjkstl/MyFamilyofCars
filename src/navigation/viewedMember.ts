@@ -7,7 +7,9 @@ export type NavStateLike = {
 };
 
 /** Screens whose `params.member` is "the member you are looking at". */
-const MEMBER_SCREENS = new Set(['MemberCarousel', 'AddCarForMember']);
+// (Add/Edit car is now one root-level route above the tabs, so it never
+// appears inside a tab's state — only the carousel needs checking.)
+const MEMBER_SCREENS = new Set(['MemberCarousel']);
 
 /**
  * The member whose cars are on screen right now, if any — used by the

@@ -15,24 +15,19 @@ import PrintPreviewScreen from '@/screens/PrintPreviewScreen';
 import SettingsScreen from '@/screens/SettingsScreen';
 import HeaderAvatar from '@/components/HeaderAvatar';
 import AppTabBar from '@/navigation/AppTabBar';
-import { CurrentMemberContext } from '@/navigation/CurrentMemberContext';
+import { CurrentFamilyContext, CurrentMemberContext } from '@/navigation/CurrentMemberContext';
 import { colors, font } from '@/theme/tokens';
 import type { Car, Member } from '@/types/database';
 
 export type TreeStackParamList = {
   TreeHome: undefined;
   MemberCarousel: { member: Member };
-  // Reached via the "+" (add) or edit link (edit) on a member's carousel.
-  // When `car` is present, AddCarScreen renders in edit mode for that
-  // existing car instead of creating a new one.
-  AddCarForMember: { member: Member; car?: Car };
 };
 
 export type StoryStackParamList = {
   Storybook: undefined;
   PrintPreview: undefined;
   MemberCarousel: { member: Member };
-  AddCarForMember: { member: Member; car?: Car };
 };
 
 // Screens reachable from EVERY tab live once at the ROOT level instead of
@@ -41,8 +36,10 @@ export type StoryStackParamList = {
 // navigation.navigate('Settings') from deep inside any tab finds it here.
 //   ReorderCars — from Family Tree and a member's carousel
 //   Settings    — from the avatar in every header (v2)
-//   AddCar      — from the centre ＋ in the tab bar (v2). `member`
-//                 pre-fills whose car it is; absent → yourself.
+//   AddCar      — v2 slice 2: the ONLY add/edit car route.
+//                 ＋ in the tab bar → { member? } (absent → yourself),
+//                 a car's Edit link → { member, car } (edit mode).
+//                 Adding slides up as a sheet; editing pushes a page.
 export type RootStackParamList = {
   MainTabs: undefined;
   ReorderCars: { member: Member };
@@ -83,14 +80,6 @@ function TreeStackNavigator() {
         component={MemberEditScreen}
         options={({ route }) => ({ title: route.params.member.display_name })}
       />
-      <TreeStack.Screen
-        name="AddCarForMember"
-        component={AddCarScreen}
-        // AddCarScreen draws its own header bar (Close / title / Save).
-        // `title` is still set because screen readers and the web tab
-        // title use it.
-        options={({ route }) => ({ headerShown: false, title: addCarTitle(route.params) })}
-      />
     </TreeStack.Navigator>
   );
 }
@@ -104,11 +93,6 @@ function StoryStackNavigator() {
         name="MemberCarousel"
         component={MemberEditScreen}
         options={({ route }) => ({ title: route.params.member.display_name })}
-      />
-      <StoryStack.Screen
-        name="AddCarForMember"
-        component={AddCarScreen}
-        options={({ route }) => ({ headerShown: false, title: addCarTitle(route.params) })}
       />
     </StoryStack.Navigator>
   );
@@ -154,6 +138,7 @@ export default function RootNavigator() {
   }
 
   return (
+    <CurrentFamilyContext.Provider value={family}>
     <CurrentMemberContext.Provider value={currentMember}>
       <NavigationContainer
         ref={navigationRef}
@@ -181,11 +166,20 @@ export default function RootNavigator() {
           <RootStack.Screen
             name="AddCar"
             component={AddCarScreen}
-            options={({ route }) => ({ presentation: 'modal', headerShown: false, title: addCarTitle(route.params) })}
+            // AddCarScreen draws its own header. Adding = a sheet that
+            // slides up (mockup hf-add-car); editing = a normal page with
+            // "‹ Back" (mockup hf-edit-car). `title` is still set for
+            // screen readers and the web tab title.
+            options={({ route }) => ({
+              presentation: route.params?.car ? 'card' : 'modal',
+              headerShown: false,
+              title: addCarTitle(route.params),
+            })}
           />
         </RootStack.Navigator>
       </NavigationContainer>
     </CurrentMemberContext.Provider>
+    </CurrentFamilyContext.Provider>
   );
 }
 

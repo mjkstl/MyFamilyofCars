@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import { useFamily } from '@/hooks/useFamily';
 import { useAllFamilyCars, type FamilyCar } from '@/hooks/useAllFamilyCars';
 import StoryCarCard from '@/components/StoryCarCard';
-import type { StoryStackParamList } from '@/navigation/RootNavigator';
+import type { RootStackParamList, StoryStackParamList } from '@/navigation/RootNavigator';
 import type { Member } from '@/types/database';
 import KeepsakeInterestModal from '@/components/KeepsakeInterestModal';
 import { trackEvent } from '@/services/analytics';
@@ -14,11 +14,14 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 
 type SortMode = 'added' | 'year' | 'person' | 'status';
-type StoryNav = NativeStackNavigationProp<StoryStackParamList, 'Storybook'>;
+// Composite: Storybook's own stack plus the root stack, where AddCar lives.
+type StoryNav = CompositeNavigationProp<
+  NativeStackNavigationProp<StoryStackParamList, 'Storybook'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
 export default function StorybookScreen() {
   const navigation = useNavigation<StoryNav>();
-  const treeNavigation = navigation;
   const { family } = useFamily();
   const { cars, loading, refresh: refreshCars } = useAllFamilyCars(family?.id);
   const [sortMode, setSortMode] = useState<SortMode>('added');
@@ -59,7 +62,7 @@ export default function StorybookScreen() {
       parent_link_confirmed: false,
       created_at: car.created_at,
     };
-    treeNavigation.navigate('MemberCarousel', { member });
+    navigation.navigate('MemberCarousel', { member });
   };
 
   if (loading) {
@@ -151,7 +154,7 @@ export default function StorybookScreen() {
                 key={car.id}
                 car={car}
                 onPress={() => openCar(car)}
-                onEdit={() => treeNavigation.navigate('AddCarForMember', { member: memberFor(car), car })}
+                onEdit={() => navigation.navigate('AddCar', { member: memberFor(car), car })}
               />
             ))}
           </>
@@ -163,7 +166,7 @@ export default function StorybookScreen() {
             <Pressable
               accessibilityRole="button"
               style={styles.printButton}
-              onPress={() => navigation.navigate('AddCar' as never)}
+              onPress={() => navigation.navigate('AddCar')}
             >
               <Text style={styles.printButtonText}>Add a car</Text>
             </Pressable>

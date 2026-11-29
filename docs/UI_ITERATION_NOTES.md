@@ -55,6 +55,9 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 13 | Add / Edit car (`AddCarScreen.tsx`) | Malcolm, 2026-11-17 (Expo Go): Year and Make should be scroll lists; Trim should sit under Model with a list; Story should be below Fun fact; "How long was it in the family?" wrong for Currently driving; "See ones like it for sale" opened Google Shopping (parts) | 🟡 In progress | Done 2026-11-17 (decisions by Malcolm): slide-up list sheets (`PickerSheet.tsx`) for Year, Make (EPA brands for that year, 1984+; curated `classicMakes.ts` otherwise; "Not listed? Type it") and Trim (EPA engine/transmission options, typing fallback); Model now prefers EPA names so Trim can match; duration question follows status (hidden for Dream car); story after the extra details; Google "All" results. Rendered at 390/320 with faked Supabase+EPA responses. NOT checked: real EPA responses (sandbox has no network to it), whether EPA allows browser requests (web build falls back to typing if not), iPhone feel. |
 | 14 | v2 navigation shell (`RootNavigator.tsx`, `AppTabBar.tsx`, `HeaderAvatar.tsx`, `tokens.ts`, `fonts.ts`) | v2 slice 1 (approved design 2026-11-28): tabs Tree · centre ＋ · Our Story; avatar → Settings in every header; warm paper + Nunito display font | 🟡 In progress | Built 2026-11-28 on `ui/v2-redesign`. ＋ opens Add Car as a modal pre-filled with the member on screen (yourself elsewhere); old "Add Car" tab removed; Settings and Add Car moved to the root stack; Tree tab's duplicate native header removed. Rendered at 390/320 from the real web build (Supabase faked). Needs Malcolm's Expo Go check. |
 | 15 | Member car screen bottom bar (`MemberEditScreen.tsx`) | After slice 1 the screen showed TWO ＋ buttons (its own + the tab bar's), doing the same thing | 🟡 In progress | Root cause: the bar was designed (2026-11-16) when no global ＋ existed. Removed the screen's ＋; bar now only appears with 2+ cars (Reorder + pager). Open taste note for slice 3: at 320pt the pager bar + tab bar leave a short card area. |
+| 16 | Add Car (v2 slice 2: `AddCarScreen.tsx`, `useCarForm.ts`, `carForm/CarFormParts.tsx`) | Replace the one long Add form with the approved 4-step sheet: whose/status → Year/Make/Model/Trim → photo + colour → story. Pre-filled with the member on screen | 🟡 In progress | Built 2026-11-28. Live preview card on every step; each Year/Make/Model/Trim row opens a list and auto-advances to the next EMPTY row; "Type it in" for older/unlisted cars; Next is blocked only on step 2 (year/make/model). Rendered at 390/320 next to `hf-add-car`. Needs Malcolm's Expo Go check. |
+| 17 | Edit Car (same files) | One scrolling form, same 4 groups (mockup `hf-edit-car`): photo hero, Whose & what, The car, The story, Remove this car | 🟡 In progress | Built 2026-11-28. Edit pushes as a normal page ("‹ Back"); Add slides up as a sheet. Remove uses `ConfirmModal` (works on web). Same verification as #16. |
+| 18 | Navigation | Add/Edit car existed as 3 routes (root `AddCar` + `AddCarForMember` in each tab stack) | 🟢 Resolved | Root cause of ＋ vs. Edit behaving differently (modal vs. push, different titles). Now ONE root route `AddCar` `{member?, car?}`; presentation is chosen per call (`car` → card, else modal). typecheck/tests/web/iOS bundle pass. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -64,6 +67,47 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-11-28 (later) — v2 slice 2 built: Add Car 4-step sheet + Edit
+  Car form, unified on root `AddCar` (branch `ui/v2-redesign`).** Rows
+  16–18. No package or database changes.
+  - **Structure:** all field state and the Year→Make→Model→Trim list
+    logic moved into `src/hooks/useCarForm.ts`, so the sheet and the edit
+    form share one set of rules. Pieces (rows, chips, swatches, story
+    prompts, preview card) in `src/components/carForm/CarFormParts.tsx`.
+    Testable rules (step gate, prompts, quick colours) in
+    `src/config/carForm.ts`.
+  - **Root causes found and fixed:** (1) three routes for one screen →
+    one root route (row 18). (2) Add Car called `useFamily()`, which
+    refetches from Supabase on every mount; it now reads the new
+    `CurrentFamilyContext` (same pattern as the slice 1 avatar).
+    (3) Screenshot-found: after picking 1998 the Make list showed the
+    classic brands, because Make opened in the same tap as the Year
+    pick and still saw the old empty year (stale React state). Year/make
+    are now passed in explicitly. (4) At 320pt the step-2 error rendered
+    below the fold, so Next looked dead; the error now sits above the
+    buttons. (5) Long titles and EPA trims were cut off at 320pt; both
+    may wrap to 2 lines.
+  - **Deviations from the mockups (taste, flag for Malcolm):** car
+    picture is a coloured car ICON on a soft tint, not the SVG drawing
+    (needs `react-native-svg` = package decision); Edit shows Year, Make,
+    Model as 3 rows instead of one combined "Car" row (fix one field in
+    one tap); Driver is chips, not a single row with ›; "In the family
+    1998–2004" is the existing duration chips (Under 2 / 2–5 / 5+ yrs),
+    because the database stores a duration, not years (changing that =
+    a migration); the Fun fact field is kept (not in the mockup) so no
+    saved data disappears; story prompts are status-aware ("Why it left"
+    only for first cars and memories).
+  - **Verified:** typecheck 0; lint 0 errors / 6 known warnings; jest
+    43/43 (9 new); web build 0; iOS JS bundle 0. Headless Chrome at
+    390×844 and 320×568 (plus 390×1240 for the full edit form) with
+    Supabase + EPA faked: onboarding → sheet auto-opens → all 4 steps →
+    save → success; edit (save change, remove-confirm); ＋ from Aunt
+    Kate pre-selects her; step-2 validation; 0 page errors; the fake
+    database received the expected rows.
+  - **NOT verified:** real iPhone (Expo Go) — sheet swipe-down, keyboard
+    over the story box, photo picker, tap feel; real EPA responses (faked
+    here); live Supabase writes/deletes.
 
 - **2026-11-28 — v2 slice 1 built: tokens + Nunito + navigation shell
   (branch `ui/v2-redesign`).** Rows 14–15.

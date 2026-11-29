@@ -1,70 +1,64 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  StyleSheet,
   ActivityIndicator,
-  ScrollView,
-  Image,
-  SafeAreaView,
+  KeyboardAvoidingView,
   Linking,
   Platform,
-  KeyboardAvoidingView,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
-import { useFamily } from '@/hooks/useFamily';
 import { useMembers } from '@/hooks/useMembers';
 import { useCars } from '@/hooks/useCars';
-import { searchMakes, getModelsForMake } from '@/utils/nhtsa';
-import { EPA_FIRST_YEAR, getEpaMakes, getEpaModels, getEpaTrims } from '@/utils/fuelEconomy';
-import { CLASSIC_MAKES } from '@/data/classicMakes';
-import PickerSheet from '@/components/PickerSheet';
-import { CAR_COLORS } from '@/utils/carColors';
-import type { Car, CarStatus, OwnershipDuration } from '@/types/database';
-import AppLogoHeader from '@/components/AppLogoHeader';
+import { useCarForm, type CarForm } from '@/hooks/useCarForm';
 import { useAllFamilyCars, type FamilyCar } from '@/hooks/useAllFamilyCars';
+import { useCurrentFamily, useCurrentMember } from '@/navigation/CurrentMemberContext';
+import type { RootStackParamList } from '@/navigation/RootNavigator';
+import AppLogoHeader from '@/components/AppLogoHeader';
+import ConfirmModal from '@/components/ConfirmModal';
+import {
+  CarPicture,
+  CarPreviewCard,
+  ColorSwatches,
+  MemberChips,
+  SectionLabel,
+  StatusBadge,
+  StatusChips,
+  StoryFields,
+  VehicleRows,
+  partStyles,
+} from '@/components/carForm/CarFormParts';
+import { ADD_CAR_STEPS, carTitle, stepProblem, vehicleProblem, type AddCarStepIndex } from '@/config/carForm';
 import { openVehicleSearch } from '@/utils/vehicleSearch';
 import { shareInvite } from '@/utils/inviteLink';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
+import type { Car, Member } from '@/types/database';
 
-import { CURRENT_YEAR, MIN_YEAR, YEAR_OPTIONS, durationQuestion } from '@/config/carForm';
-const MAX_MODEL_SUGGESTIONS = 6;
+/**
+ * Add Car and Edit Car (v2 slice 2, approved mockups `hf-add-car` and
+ * `hf-edit-car`). ONE root-level route, `AddCar`, opened from:
+ *   - the centre ＋ (params.member = the member on screen, or yourself)
+ *   - a car's Edit link on a member's screen or Our Story (params.car)
+ * Before slice 2 each tab stack also had its own `AddCarForMember` copy;
+ * two routes for one screen is why the ＋ and the edit link behaved
+ * differently (modal vs. pushed page, different titles).
+ *
+ * Adding → a 4-step sheet: whose/status → year/make/model/trim → photo +
+ * colour → story. Editing → the same four groups on one scrolling form,
+ * because someone fixing a car wants to jump straight to one field.
+ */
+type AddCarRoute = RouteProp<RootStackParamList, 'AddCar'>;
 
-const STATUS_OPTIONS: { value: CarStatus; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
-  { value: 'first', label: 'First Car', icon: 'numeric-1-circle' },
-  { value: 'current', label: 'Currently Driving', icon: 'circle' },
-  { value: 'memory', label: 'Memory', icon: 'image-multiple' },
-  { value: 'dream', label: 'Dream Car', icon: 'star' },
-];
-
-type Sheet = 'year' | 'make' | 'trim' | null;
-
-const DURATION_OPTIONS: readonly (readonly [OwnershipDuration, string])[] = [
-  ['under_2_years', 'Under 2 years'],
-  ['under_5_years', '2–5 years'],
-  ['five_plus_years', '5+ years'],
-];
-
-// This screen is mounted two ways (v2 navigation, 2026-11-28): as the
-// root-level "AddCar" modal opened by the centre ＋ in the tab bar
-// (params.member = the member on screen, or none → yourself), and as the
-// "AddCarForMember" stack screen pushed from a member's carousel "+" or a
-// car's "Edit" link (params.car set → edit mode for that car). Both can
-// simply go back when done. (The old bare "Add Car" tab is gone.)
-type AddCarRouteProp = RouteProp<{ AddCarForMember: { member?: { id: string }; car?: Car } }, 'AddCarForMember'>;
-
-/** The decade a year falls in, shown as a small hint under the Year
- * field. Deliberately NOT a separate stored field or input: deriving it
- * from Year means it can never disagree with what the person entered. */
-function deriveEra(yearStr: string): string | null {
-  const y = Number(yearStr);
-  if (yearStr.length !== 4 || !Number.isInteger(y) || y < MIN_YEAR || y > CURRENT_YEAR + 1) return null;
-  return `${Math.floor(y / 10) * 10}s`;
+function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
+  return String(err);
 }
 
 function formatOrdinal(value: number): string {
@@ -72,365 +66,30 @@ function formatOrdinal(value: number): string {
   return `${value}${suffix}`;
 }
 
-function describeError(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 export default function AddCarScreen() {
   const navigation = useNavigation();
-  const route = useRoute<AddCarRouteProp>();
-  const { family, currentMember } = useFamily();
+  const route = useRoute<AddCarRoute>();
+  const family = useCurrentFamily();
+  const currentMember = useCurrentMember();
   const { members, refresh: refreshMembers } = useMembers(family?.id);
 
   useFocusEffect(
     React.useCallback(() => {
       refreshMembers();
-    }, [refreshMembers])
+    }, [refreshMembers]),
   );
 
   const editingCar = route.params?.car ?? null;
-  const isEditMode = !!editingCar;
+  const form = useCarForm(editingCar, editingCar?.member_id ?? route.params?.member?.id ?? currentMember?.id, !editingCar);
 
-  const preselectedMemberId = route.params?.member?.id;
-  const [selectedMemberId, setSelectedMemberId] = useState<string | undefined>(
-    preselectedMemberId ?? currentMember?.id
-  );
-  const effectiveMemberId = selectedMemberId ?? preselectedMemberId ?? currentMember?.id;
-  const selectedMember = useMemo(
-    () => members.find((m) => m.id === effectiveMemberId),
-    [members, effectiveMemberId]
-  );
-
-  const { addCar, updateCar } = useCars(effectiveMemberId);
-  const { cars: familyCars } = useAllFamilyCars(family?.id);
-  // Open "More details" straight away when editing a car that already
-  // has some, so nothing the person entered earlier looks lost.
-  const [moreDetailsOpen, setMoreDetailsOpen] = useState(
-    Boolean(editingCar && (editingCar.color || editingCar.ownership_duration || editingCar.nickname || editingCar.fun_fact))
-  );
-  const [savedCar, setSavedCar] = useState<FamilyCar | null>(null);
-  const [savedCarNumber, setSavedCarNumber] = useState(1);
-  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-
-  const [nickname, setNickname] = useState(editingCar?.nickname ?? '');
-  const [trim, setTrim] = useState(editingCar?.trim ?? '');
-  const [make, setMake] = useState(editingCar?.make ?? '');
-  const [makeSuggestions, setMakeSuggestions] = useState<string[]>([]);
-  const [model, setModel] = useState(editingCar?.model ?? '');
-  const [allModels, setAllModels] = useState<string[]>([]);
-  const [modelFocused, setModelFocused] = useState(false);
-  const [year, setYear] = useState(editingCar ? String(editingCar.year) : '');
-  const [status, setStatus] = useState<CarStatus>(editingCar?.status ?? 'current');
-  const [ownershipDuration, setOwnershipDuration] = useState<OwnershipDuration | null>(editingCar?.ownership_duration ?? null);
-  const [color, setColor] = useState<string | null>(editingCar?.color ?? null);
-  const [memories, setMemories] = useState(editingCar?.memories ?? '');
-  const [funFact, setFunFact] = useState(editingCar?.fun_fact ?? '');
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  // Which slide-up list is open, and what it is showing.
-  const [sheet, setSheet] = useState<Sheet>(null);
-  const [makeOptions, setMakeOptions] = useState<string[]>([]);
-  const [makeOptionsNote, setMakeOptionsNote] = useState<string | null>(null);
-  const [makeOptionsLoading, setMakeOptionsLoading] = useState(false);
-  // "Not listed? Type it" switches Make to a text box (with the full
-  // NHTSA search as suggestions) for brands the list does not have.
-  const [makeTyped, setMakeTyped] = useState(false);
-  const [trimOptions, setTrimOptions] = useState<string[]>([]);
-  const [trimTyped, setTrimTyped] = useState(false);
-  // Validation and save errors render ON SCREEN. They used to go through
-  // Alert.alert(), which shows nothing at all on React Native Web — so on
-  // the web build a failed save looked like the button was simply dead.
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  // Guards against a slow, older suggestions response overwriting a
-  // newer one when someone types quickly.
-  const makeRequestId = useRef(0);
-  const modelRequestId = useRef(0);
-  const trimRequestId = useRef(0);
-
-  const era = deriveEra(year);
-  const previewPhotoUri = photoUri ?? editingCar?.photo_url ?? null;
-  const searchDetails = [year.trim(), make.trim(), model.trim(), color?.trim(), trim.trim()].filter(Boolean).join(' ');
-
-  // Narrow the model list by what has been typed, so the list is useful
-  // rather than always showing the first few models alphabetically.
-  const modelSuggestions = useMemo(() => {
-    if (!modelFocused) return [];
-    const query = model.trim().toLowerCase();
-    const matches = query ? allModels.filter((name) => name.toLowerCase().includes(query)) : allModels;
-    // Nothing left to suggest once the field exactly matches an option.
-    if (matches.length === 1 && matches[0].toLowerCase() === query) return [];
-    return matches.slice(0, MAX_MODEL_SUGGESTIONS);
-  }, [allModels, model, modelFocused]);
-
-  const showError = (message: string) => {
-    setFormError(message);
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
-  };
-
-  const onMakeChange = async (text: string) => {
-    setFormError(null);
-    setMake(text);
-    clearModelAndTrim();
-    const requestId = ++makeRequestId.current;
-    const results = text.trim().length > 0 ? await searchMakes(text) : [];
-    if (requestId === makeRequestId.current) setMakeSuggestions(results);
-  };
-
-  /** A new make (or year) means the old model and trim no longer apply. */
-  const clearModelAndTrim = () => {
-    setModel('');
-    setAllModels([]);
-    clearTrimOptions();
-  };
-
-  const clearTrimOptions = () => {
-    trimRequestId.current += 1;
-    setTrimOptions([]);
-    setTrimTyped(false);
-  };
-
-  const onModelFocus = async () => {
-    setModelFocused(true);
-    if (!make.trim() || !era) return;
-    const requestId = ++modelRequestId.current;
-    // EPA names first (1984+), so the Trim list can match them exactly;
-    // NHTSA for older cars or makes EPA does not know.
-    let models = await getEpaModels(Number(year), make.trim());
-    if (models.length === 0) models = await getModelsForMake(make.trim(), Number(year));
-    if (requestId === modelRequestId.current) setAllModels(models);
-  };
-
-  /** Fetches the Trim list for the current year/make/model. Called when a
-   * model is chosen or the Model box loses focus — never from an effect. */
-  const loadTrimOptions = async (forModel: string) => {
-    const requestId = ++trimRequestId.current;
-    setTrimOptions([]);
-    if (!era || !make.trim() || !forModel.trim()) return;
-    const options = await getEpaTrims(Number(year), make.trim(), forModel.trim());
-    if (requestId === trimRequestId.current) setTrimOptions(options);
-  };
-
-  const openMakeSheet = async () => {
-    setSheet('make');
-    const y = Number(year);
-    const requestId = ++makeRequestId.current;
-    if (era && y >= EPA_FIRST_YEAR) {
-      setMakeOptionsLoading(true);
-      const epa = await getEpaMakes(y);
-      if (requestId !== makeRequestId.current) return;
-      setMakeOptionsLoading(false);
-      if (epa.length > 0) {
-        setMakeOptions(epa);
-        setMakeOptionsNote(`Brands sold in the US in ${y}.`);
-        return;
-      }
-    }
-    setMakeOptions([...CLASSIC_MAKES]);
-    setMakeOptionsNote(era ? 'Classic and current brands.' : 'Pick the year first to see only the brands sold that year.');
-  };
-
-  const chooseYear = (value: string) => {
-    setSheet(null);
-    setFormError(null);
-    if (value === year) return;
-    setYear(value);
-    // Same make, different year: the model list and trims must be reloaded.
-    setAllModels([]);
-    clearTrimOptions();
-  };
-
-  const chooseMake = (value: string) => {
-    setSheet(null);
-    setFormError(null);
-    makeRequestId.current += 1;
-    setMakeSuggestions([]);
-    if (value === make) return;
-    setMake(value);
-    clearModelAndTrim();
-  };
-
-  const pickPhoto = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      showError('Photo access is turned off. Allow photo library access for this app in your device settings, then try again.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.7,
-      allowsEditing: true,
-    });
-    if (!result.canceled && result.assets[0]) {
-      setPhotoUri(result.assets[0].uri);
-    }
-  };
-
-  // No phone photo on hand? Open a Google Images search for this exact
-  // car so the person can find a picture themselves, save it to their
-  // phone, and upload it with the button above. Deliberately NOT an
-  // automated stock-photo API — that's on hold pending a pricing
-  // decision, so this is the zero-cost, zero-dependency stand-in.
-  const handleSearchForMyCar = async () => {
-    const query = encodeURIComponent(searchDetails || 'car');
-    const url = `https://www.google.com/search?tbm=isch&q=${query}`;
-    try {
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } else {
-        await Linking.openURL(url);
-      }
-    } catch (err) {
-      showError(`Couldn’t open image search: ${describeError(err)}`);
-    }
-  };
-
-  const reset = () => {
-    setNickname('');
-    setTrim('');
-    setMake('');
-    setModel('');
-    setYear('');
-    setStatus('current');
-    setOwnershipDuration(null);
-    setColor(null);
-    setMemories('');
-    setFunFact('');
-    setPhotoUri(null);
-    setMakeSuggestions([]);
-    setAllModels([]);
-    setModelFocused(false);
-    setSheet(null);
-    setMakeTyped(false);
-    setTrimOptions([]);
-    setTrimTyped(false);
-    setMoreDetailsOpen(false);
-    setFormError(null);
-    setInviteNotice(null);
-  };
-
-  /** Leaves this screen. Every mount is now a pushed screen or a modal,
-   * so "back" always exists; the fallback covers a web page refresh that
-   * restored this screen with nothing beneath it. */
+  /** Every mount is a modal or pushed page, so "back" exists; the
+   * fallback covers a web refresh that restored this screen alone. */
   const leave = () => {
-    if (navigation.canGoBack()) {
-      navigation.goBack();
-    } else {
-      navigation.navigate('MainTabs' as never);
-    }
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs' as never);
   };
 
-  const handleSave = async () => {
-    if (saving) return;
-    setFormError(null);
-    if (!year.trim() || !make.trim() || !model.trim()) {
-      showError('Year, make and model are needed to save the car.');
-      return;
-    }
-    const yearNum = Number(year);
-    if (!Number.isInteger(yearNum) || yearNum < MIN_YEAR || yearNum > CURRENT_YEAR + 1) {
-      showError(`Enter a four-digit year between ${MIN_YEAR} and ${CURRENT_YEAR + 1}.`);
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const carDetails = {
-        nickname: nickname.trim(),
-        // null (not undefined) so clearing a field while editing really
-        // clears it — undefined keys are dropped from the update.
-        trim: trim.trim() || null,
-        make: make.trim(),
-        model: model.trim(),
-        year: yearNum,
-        status,
-        ownership_duration: durationQuestion(status) ? ownershipDuration : null,
-        color: color ?? null,
-        memories: memories.trim() || null,
-        fun_fact: funFact.trim() || null,
-      };
-
-      if (isEditMode && editingCar) {
-        const reassigned = effectiveMemberId && effectiveMemberId !== editingCar.member_id;
-        await updateCar(
-          editingCar.id,
-          { ...carDetails, ...(reassigned ? { member_id: effectiveMemberId } : {}) },
-          photoUri ?? undefined
-        );
-        leave();
-      } else {
-        const addedCar = await addCar(carDetails, photoUri ?? undefined);
-        setSavedCarNumber(familyCars.length + 1);
-        setSavedCar({ ...(addedCar as Car), member_display_name: selectedMember?.display_name ?? 'Family', photos: [] });
-      }
-    } catch (err) {
-      showError(`Couldn’t save the car: ${describeError(err)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleInviteFamily = async () => {
-    if (!family?.invite_token) {
-      setInviteNotice('Your family invite is not ready yet — try again from the Family Tree tab.');
-      return;
-    }
-    try {
-      const result = await shareInvite(family.invite_token);
-      if (result === 'copied') setInviteNotice('Invite link copied — paste it into a text or email.');
-    } catch (err) {
-      setInviteNotice(`Couldn’t share the invite: ${describeError(err)}`);
-    }
-  };
-
-  if (savedCar) {
-    return (
-      <SafeAreaView style={styles.successScreen}>
-        <View style={styles.successInner}>
-          <AppLogoHeader compact />
-          <Text style={styles.successTitle} accessibilityRole="header">
-            Your family’s {formatOrdinal(savedCarNumber)} car has a home.
-          </Text>
-          <Text style={styles.successCar}>
-            {savedCar.year} {savedCar.make} {savedCar.model}
-          </Text>
-          <Text style={styles.successDriver}>Connected to {savedCar.member_display_name}</Text>
-
-          {/* Order is deliberate: inviting family is what grows the tree,
-              so it is the one filled button. The for-sale search is an
-              outbound link and sits last, as a quiet text link. */}
-          <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={() => void handleInviteFamily()}>
-            <MaterialCommunityIcons name="account-multiple-plus" size={18} color={colors.white} />
-            <Text style={styles.primaryButtonText}>Invite family to add theirs</Text>
-          </Pressable>
-          {inviteNotice ? <Text style={styles.inviteNotice} accessibilityRole="alert">{inviteNotice}</Text> : null}
-          <Pressable
-            accessibilityRole="button"
-            style={styles.secondaryButton}
-            onPress={() => {
-              setSavedCar(null);
-              reset();
-            }}
-          >
-            <Text style={styles.secondaryButtonText}>Add another car</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.textButton} onPress={leave}>
-            <Text style={styles.textButtonLabel}>Done</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="link"
-            style={styles.textButton}
-            onPress={() => void openVehicleSearch(savedCar.make, savedCar.model, savedCar.year, savedCar.trim, savedCar.color)}
-          >
-            <Text style={styles.saleLink}>Miss it? See ones like it for sale</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!effectiveMemberId) {
+  if (!form.fields.memberId) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -438,531 +97,545 @@ export default function AddCarScreen() {
     );
   }
 
+  return editingCar ? (
+    <EditCarForm form={form} car={editingCar} members={members} youId={currentMember?.id} leave={leave} />
+  ) : (
+    <AddCarSteps
+      form={form}
+      members={members}
+      routeMember={route.params?.member}
+      youId={currentMember?.id}
+      familyId={family?.id}
+      inviteToken={family?.invite_token}
+      leave={leave}
+    />
+  );
+}
+
+/* ───────────────────────── Add: 4-step sheet ───────────────────────── */
+
+function AddCarSteps({
+  form,
+  members,
+  routeMember,
+  youId,
+  familyId,
+  inviteToken,
+  leave,
+}: {
+  form: CarForm;
+  members: Member[];
+  routeMember: Member | undefined;
+  youId: string | undefined;
+  familyId: string | undefined;
+  inviteToken: string | undefined;
+  leave: () => void;
+}) {
+  const { fields } = form;
+  const { addCar } = useCars(fields.memberId);
+  const { cars: familyCars } = useAllFamilyCars(familyId);
+  const [step, setStep] = useState<AddCarStepIndex>(0);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedCar, setSavedCar] = useState<FamilyCar | null>(null);
+  const [savedNumber, setSavedNumber] = useState(1);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  // Name for the title. Members may still be loading on first paint, so
+  // fall back to the member passed in by the ＋ (or "you").
+  const member = members.find((m) => m.id === fields.memberId) ?? (routeMember?.id === fields.memberId ? routeMember : undefined);
+  const whoName = member ? (member.id === youId ? 'you' : member.display_name) : null;
+  // Mockup: "Add a car for Malcolm" — the name even when it is you.
+  const title = member ? `Add a car for ${member.display_name}` : 'Add a car';
+
+  const name = carTitle(fields);
+  const subtitle = !fields.year ? 'Pick the year to start' : !fields.model ? 'Pick the make and model' : fields.trim ? fields.trim : step <= 1 ? 'Pick a trim to finish (optional)' : fields.color ?? 'Add a colour';
+
+  const goTo = (s: AddCarStepIndex) => {
+    setError(null);
+    setStep(s);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const next = async () => {
+    const problem = stepProblem(step, fields);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (step < 3) {
+      goTo((step + 1) as AddCarStepIndex);
+      return;
+    }
+    await save();
+  };
+
+  const save = async () => {
+    if (saving) return;
+    const problem = vehicleProblem(fields);
+    if (problem) {
+      // Should not happen (step 2 gate) but never save half a car.
+      goTo(1);
+      setError(problem);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const added = await addCar(form.carDetails(), fields.photoUri ?? undefined);
+      setSavedNumber(familyCars.length + 1);
+      setSavedCar({ ...(added as Car), member_display_name: member?.display_name ?? 'Family', photos: [] });
+    } catch (err) {
+      setError(`Couldn’t save the car: ${describeError(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (savedCar) {
+    return (
+      <SavedScreen
+        car={savedCar}
+        number={savedNumber}
+        inviteToken={inviteToken}
+        onAddAnother={() => {
+          setSavedCar(null);
+          form.reset();
+          goTo(0);
+        }}
+        onDone={leave}
+      />
+    );
+  }
+
+  const stepMeta = ADD_CAR_STEPS[step];
+  const nextMeta = step < 3 ? ADD_CAR_STEPS[step + 1] : null;
+
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.frame}>
-          <View style={styles.headerBar}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.closeButton} hitSlop={6} onPress={leave}>
-              <MaterialCommunityIcons name="close" size={20} color={colors.text} />
-            </Pressable>
-            <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={1}>
-              {isEditMode ? 'Edit car' : 'Add a family car'}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Save car" style={styles.saveChip} onPress={() => void handleSave()} disabled={saving}>
-              {saving ? <ActivityIndicator color={colors.white} size="small" /> : <Text style={styles.saveChipText}>Save</Text>}
-            </Pressable>
-          </View>
-
-          <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-            {formError ? (
-              <View style={styles.errorBanner} accessibilityRole="alert">
-                <Text style={styles.errorText}>{formError}</Text>
-              </View>
-            ) : null}
-
-            {members.length > 1 ? (
-              <>
-                <Text style={[styles.label, styles.firstLabel]}>Whose car is it?</Text>
-                <View style={styles.chipRow}>
-                  {members.map((m) => (
-                    <Pressable
-                      key={m.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: m.id === effectiveMemberId }}
-                      onPress={() => setSelectedMemberId(m.id)}
-                      style={[styles.chip, m.id === effectiveMemberId && styles.chipSelected]}
-                    >
-                      <Text style={[styles.chipText, m.id === effectiveMemberId && styles.chipTextSelected]}>{m.display_name}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </>
-            ) : null}
-
-            {/* Year + Make share a row; Model gets its own full-width row.
-                Three fields across left ~100px each on a phone, too
-                narrow for names like "Mercedes-Benz" or "Grand Cherokee".
-                Year and Make open slide-up lists (scroll and tap, no
-                typing); Make can switch to typing for unlisted brands. */}
-            <View style={[styles.fieldRow, members.length <= 1 && styles.firstLabel]}>
-              <View style={styles.yearField}>
-                <Text style={styles.label}>Year</Text>
-                <SelectField label="Car year" value={year} placeholder="1998" onPress={() => setSheet('year')} />
-              </View>
-              <View style={styles.flex}>
-                <Text style={styles.label}>Make</Text>
-                {makeTyped ? (
-                  <TextInput
-                    accessibilityLabel="Car make"
-                    style={styles.input}
-                    value={make}
-                    onChangeText={(text) => void onMakeChange(text)}
-                    placeholder="Type the brand"
-                    placeholderTextColor={colors.placeholder}
-                    autoCorrect={false}
-                    autoFocus
-                  />
-                ) : (
-                  <SelectField label="Car make" value={make} placeholder="Ford" onPress={() => void openMakeSheet()} />
-                )}
-              </View>
-            </View>
-            {era ? <Text style={styles.hint}>A {era} car</Text> : null}
-            {makeTyped ? (
-              <Pressable accessibilityRole="button" style={styles.inlineLink} onPress={() => { setMakeTyped(false); setMakeSuggestions([]); void openMakeSheet(); }}>
-                <Text style={styles.inlineLinkText}>Choose the make from the list instead</Text>
+          {/* Sheet header (mockup): grabber, Cancel · title, 4-part progress. */}
+          <View style={styles.sheetTop}>
+            <View style={styles.grabber} />
+            <View style={styles.headerRow}>
+              <Pressable accessibilityRole="button" onPress={leave} hitSlop={8} style={styles.headerSide}>
+                <Text style={styles.cancelText}>Cancel</Text>
               </Pressable>
-            ) : null}
-            {makeTyped && makeSuggestions.length > 0 && (
-              <View style={styles.suggestionBox}>
-                {makeSuggestions.map((m) => (
-                  <Pressable
-                    key={m}
-                    accessibilityRole="button"
-                    style={styles.suggestionRow}
-                    onPress={() => {
-                      makeRequestId.current += 1;
-                      setMake(m);
-                      setMakeSuggestions([]);
-                    }}
-                  >
-                    <Text style={styles.suggestion}>{m}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-
-            <Text style={styles.label}>Model</Text>
-            <TextInput
-              accessibilityLabel="Car model"
-              style={styles.input}
-              value={model}
-              onChangeText={(text) => {
-                setFormError(null);
-                setModel(text);
-                if (trimOptions.length > 0) clearTrimOptions();
-              }}
-              onFocus={() => void onModelFocus()}
-              onBlur={() => void loadTrimOptions(model)}
-              placeholder="Mustang"
-              placeholderTextColor={colors.placeholder}
-              autoCorrect={false}
-            />
-            {modelSuggestions.length > 0 && (
-              <View style={styles.suggestionBox}>
-                {modelSuggestions.map((m) => (
-                  <Pressable
-                    key={m}
-                    accessibilityRole="button"
-                    style={styles.suggestionRow}
-                    onPress={() => {
-                      setModel(m);
-                      setModelFocused(false);
-                      void loadTrimOptions(m);
-                    }}
-                  >
-                    <Text style={styles.suggestion}>{m}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-
-            {/* Trim sits right under Model because it narrows the same
-                choice. When EPA has options for this year/make/model it
-                is a list; otherwise (older cars, typed names) a text box. */}
-            <Text style={styles.label}>Trim (optional)</Text>
-            {trimOptions.length > 0 && !trimTyped ? (
-              <>
-                <SelectField label="Car trim" value={trim} placeholder="Choose engine / transmission" onPress={() => setSheet('trim')} />
-                <Text style={styles.hint}>Options come from the EPA list for this model.</Text>
-              </>
-            ) : (
-              <TextInput
-                accessibilityLabel="Car trim"
-                style={styles.input}
-                value={trim}
-                onChangeText={setTrim}
-                placeholder="e.g. Sport, Touring, Limited"
-                placeholderTextColor={colors.placeholder}
-              />
-            )}
-
-            <Text style={styles.label}>What is this car to you?</Text>
-            <View style={styles.chipRow}>
-              {STATUS_OPTIONS.map((opt) => (
-                <Pressable
-                  key={opt.value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: status === opt.value }}
-                  onPress={() => setStatus(opt.value)}
-                  style={[styles.chip, styles.chipWithIcon, status === opt.value && styles.chipSelected]}
-                >
-                  <MaterialCommunityIcons name={opt.icon} size={16} color={status === opt.value ? colors.white : colors.muted} />
-                  <Text style={[styles.chipText, status === opt.value && styles.chipTextSelected]}>{opt.label}</Text>
-                </Pressable>
+              {/* Up to 2 lines: at 320pt "Add a car for Aunt Kate" does not fit on one. */}
+              <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={2}>{title}</Text>
+              <View style={styles.headerSide} />
+            </View>
+            <View style={styles.progress} accessibilityLabel={`Step ${step + 1} of 4`}>
+              {ADD_CAR_STEPS.map((s, i) => (
+                <View key={s.key} style={[styles.progressBar, i <= step && styles.progressBarOn]} />
               ))}
             </View>
+            <View style={styles.stepLine}>
+              <Text style={styles.stepText} numberOfLines={1}>
+                Step {step + 1} of 4 · <Text style={styles.stepName}>{stepMeta.title}</Text>
+              </Text>
+              {nextMeta ? <Text style={styles.stepText}>Next: {nextMeta.title.toLowerCase()}</Text> : null}
+            </View>
+          </View>
 
-            <Text style={styles.label}>Photo (optional)</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={previewPhotoUri ? 'Change photo' : 'Add a photo'}
-              style={[styles.photoFrame, !previewPhotoUri && styles.photoEmpty]}
-              onPress={() => void pickPhoto()}
-            >
-              {previewPhotoUri ? (
-                <>
-                  <Image source={{ uri: previewPhotoUri }} style={styles.photoImage} resizeMode="contain" />
-                  <View style={styles.changePhotoChip}>
-                    <MaterialCommunityIcons name="camera" size={14} color={colors.white} />
-                    <Text style={styles.changePhotoText}>Change photo</Text>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <MaterialCommunityIcons name="image-plus" size={30} color={colors.primary} />
-                  <Text style={styles.photoEmptyText}>Add a photo</Text>
-                </>
-              )}
-            </Pressable>
-            <Pressable accessibilityRole="link" style={styles.findPhotoLink} onPress={() => void handleSearchForMyCar()}>
-              <MaterialCommunityIcons name="magnify" size={16} color={colors.accent} />
-              <Text style={styles.findPhotoText}>No photo? Find one online</Text>
-            </Pressable>
-            <Text style={styles.hint}>Opens an image search in your browser. Save a picture you like, then add it here.</Text>
+          <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <CarPreviewCard title={name} subtitle={subtitle} status={fields.status} uri={fields.photoUri} color={fields.color} />
+            <Text style={styles.stepHeading} accessibilityRole="header">{stepMeta.heading}</Text>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: moreDetailsOpen }}
-              style={styles.moreDetailsToggle}
-              onPress={() => setMoreDetailsOpen((open) => !open)}
-            >
-              <Text style={styles.moreDetailsText}>{moreDetailsOpen ? 'Hide extra details' : 'Add color, nickname, fun fact…'}</Text>
-              <MaterialCommunityIcons name={moreDetailsOpen ? 'chevron-up' : 'chevron-down'} size={22} color={colors.primary} />
-            </Pressable>
-            {moreDetailsOpen && (
-              <>
-                <Text style={[styles.label, styles.firstLabel]}>Color{color ? ` — ${color}` : ''}</Text>
-                <View style={styles.colorRow}>
-                  {CAR_COLORS.map((c) => (
-                    <Pressable
-                      key={c.name}
-                      onPress={() => setColor(color === c.name ? null : c.name)}
-                      accessibilityRole="button"
-                      accessibilityLabel={c.name}
-                      accessibilityState={{ selected: color === c.name }}
-                      hitSlop={4}
-                      style={[styles.swatch, { backgroundColor: c.hex }, color === c.name && styles.swatchSelected]}
-                    />
-                  ))}
+            {step === 0 ? (
+              <View style={styles.gapLg}>
+                {members.length > 1 ? (
+                  <MemberChips members={members} selectedId={fields.memberId} youId={youId} onSelect={form.set.setMemberId} />
+                ) : (
+                  <Text style={styles.soloNote}>It goes in {whoName === 'you' || !whoName ? 'your' : `${whoName}’s`} part of the tree. Invite family later so they can add theirs.</Text>
+                )}
+                <View>
+                  <Text style={styles.subLabel}>What is this car to {whoName === 'you' || !whoName ? 'you' : whoName}?</Text>
+                  <StatusChips status={fields.status} onChange={form.set.setStatus} />
                 </View>
+              </View>
+            ) : null}
 
-                {durationQuestion(status) ? (
-                  <>
-                    <Text style={styles.label}>{durationQuestion(status)}</Text>
-                    <View style={styles.chipRow}>
-                      {DURATION_OPTIONS.map(([value, label]) => (
-                        <Pressable
-                          key={value}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: ownershipDuration === value }}
-                          onPress={() => setOwnershipDuration(ownershipDuration === value ? null : value)}
-                          style={[styles.chip, ownershipDuration === value && styles.chipSelected]}
-                        >
-                          <Text style={[styles.chipText, ownershipDuration === value && styles.chipTextSelected]}>{label}</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </>
-                ) : null}
+            {step === 1 ? <VehicleRows form={form} /> : null}
 
-                <Text style={styles.label}>Nickname</Text>
-                <TextInput
-                  accessibilityLabel="Car nickname"
-                  style={styles.input}
-                  value={nickname}
-                  onChangeText={setNickname}
-                  placeholder="e.g. Old Betsy"
-                  placeholderTextColor={colors.placeholder}
-                />
+            {step === 2 ? <PhotoStep form={form} onError={setError} /> : null}
 
-                <Text style={styles.label}>Fun fact</Text>
-                <TextInput
-                  accessibilityLabel="Fun fact about this car"
-                  style={styles.input}
-                  value={funFact}
-                  onChangeText={setFunFact}
-                  placeholder="A quirky detail about this car"
-                  placeholderTextColor={colors.placeholder}
-                />
-              </>
-            )}
+            {step === 3 ? <StoryFields form={form} /> : null}
+          </ScrollView>
 
-            {/* The story is the heart of the app, so it is always visible
-                rather than tucked under "More details". It sits after
-                the extra details (just below Fun fact when they are
-                open) so the form ends on the story, then Save. */}
-            <Text style={styles.label}>The story (optional)</Text>
-            <TextInput
-              accessibilityLabel="Car story"
-              style={[styles.input, styles.storyInput]}
-              value={memories}
-              onChangeText={setMemories}
-              placeholder="Dad’s first new car. It took us on every summer road trip."
-              placeholderTextColor={colors.placeholder}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-            />
+          {/* Error sits right above the buttons, outside the scroll area:
+              inside it, at 320pt the message landed below the fold and a
+              blocked "Next" looked like a dead button. */}
+          {error ? (
+            <View style={[styles.errorBanner, styles.errorAboveFooter]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
 
-            {/* A second, full-width Save at the end of the form: after
-                scrolling a long form, people look down for the button,
-                not back up to the header. */}
-            <Pressable accessibilityRole="button" style={[styles.primaryButton, styles.bottomSave]} onPress={() => void handleSave()} disabled={saving}>
+          <View style={styles.footer}>
+            {step > 0 ? (
+              <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => goTo((step - 1) as AddCarStepIndex)}>
+                <Text style={styles.backText}>Back</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.nextButton, saving && styles.disabled]}
+              onPress={() => void next()}
+              disabled={saving}
+            >
               {saving ? (
                 <ActivityIndicator color={colors.white} />
               ) : (
-                <Text style={styles.primaryButtonText}>{isEditMode ? 'Save changes' : 'Save car'}</Text>
+                <Text style={styles.nextText}>{nextMeta ? `Next: ${nextMeta.title.toLowerCase()}` : 'Save car'}</Text>
               )}
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function PhotoStep({ form, onError }: { form: CarForm; onError: (m: string | null) => void }) {
+  const { fields } = form;
+  const pick = async () => onError(await form.actions.pickPhoto());
+
+  // No phone photo on hand? Google Images for this exact car, so the
+  // person can save a picture and add it here. Deliberately not a paid
+  // stock-photo API (pricing decision pending).
+  const findOnline = async () => {
+    const q = encodeURIComponent([fields.year, fields.make, fields.model, fields.color, fields.trim].filter(Boolean).join(' ') || 'car');
+    const url = `https://www.google.com/search?tbm=isch&q=${q}`;
+    try {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
+      else await Linking.openURL(url);
+    } catch (err) {
+      onError(`Couldn’t open image search: ${describeError(err)}`);
+    }
+  };
+
+  return (
+    <View style={styles.gapLg}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={fields.photoUri ? 'Change photo' : 'Add a photo'}
+        onPress={() => void pick()}
+        style={[styles.photoBox, !fields.photoUri && styles.photoBoxEmpty]}
+      >
+        {fields.photoUri ? (
+          <>
+            <CarPicture uri={fields.photoUri} color={fields.color} iconSize={80} />
+            <View style={styles.changePhoto}>
+              <MaterialCommunityIcons name="camera" size={16} color={colors.white} />
+              <Text style={styles.changePhotoText}>Change photo</Text>
+            </View>
+          </>
+        ) : (
+          <>
+            <MaterialCommunityIcons name="image-plus" size={34} color={colors.primary} />
+            <Text style={styles.photoEmptyText}>Add a photo</Text>
+            <Text style={styles.photoEmptyHint}>Optional — you can add one later</Text>
+          </>
+        )}
+      </Pressable>
+      <Pressable accessibilityRole="link" style={styles.findLink} onPress={() => void findOnline()}>
+        <MaterialCommunityIcons name="magnify" size={16} color={colors.accent} />
+        <Text style={styles.findText}>No photo? Find one online</Text>
+      </Pressable>
+      <View>
+        <Text style={styles.subLabel}>Colour{fields.color ? ` — ${fields.color}` : ''}</Text>
+        <ColorSwatches color={fields.color} onChange={form.set.setColor} />
+      </View>
+    </View>
+  );
+}
+
+function SavedScreen({ car, number, inviteToken, onAddAnother, onDone }: { car: FamilyCar; number: number; inviteToken: string | undefined; onAddAnother: () => void; onDone: () => void }) {
+  const [notice, setNotice] = useState<string | null>(null);
+  const invite = async () => {
+    if (!inviteToken) {
+      setNotice('Your family invite is not ready yet — try again from the Family Tree tab.');
+      return;
+    }
+    try {
+      const result = await shareInvite(inviteToken);
+      if (result === 'copied') setNotice('Invite link copied — paste it into a text or email.');
+    } catch (err) {
+      setNotice(`Couldn’t share the invite: ${describeError(err)}`);
+    }
+  };
+  return (
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.successInner}>
+        <AppLogoHeader compact />
+        <Text style={styles.successTitle} accessibilityRole="header">Your family’s {formatOrdinal(number)} car has a home.</Text>
+        <Text style={styles.successCar}>{car.year} {car.make} {car.model}</Text>
+        <Text style={styles.successDriver}>Connected to {car.member_display_name}</Text>
+        {/* Inviting family grows the tree, so it is the one filled button;
+            the for-sale search is an outbound link and sits last. */}
+        <Pressable accessibilityRole="button" style={styles.wideButton} onPress={() => void invite()}>
+          <MaterialCommunityIcons name="account-multiple-plus" size={18} color={colors.white} />
+          <Text style={styles.nextText}>Invite family to add theirs</Text>
+        </Pressable>
+        {notice ? <Text style={styles.notice} accessibilityRole="alert">{notice}</Text> : null}
+        <Pressable accessibilityRole="button" style={styles.outlineButton} onPress={onAddAnother}>
+          <Text style={styles.outlineText}>Add another car</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" style={styles.textButton} onPress={onDone}>
+          <Text style={styles.textButtonLabel}>Done</Text>
+        </Pressable>
+        <Pressable accessibilityRole="link" style={styles.textButton} onPress={() => void openVehicleSearch(car.make, car.model, car.year, car.trim, car.color)}>
+          <Text style={styles.saleLink}>Miss it? See ones like it for sale</Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+/* ───────────────────────── Edit: one scrolling form ───────────────────────── */
+
+function EditCarForm({ form, car, members, youId, leave }: { form: CarForm; car: Car; members: Member[]; youId: string | undefined; leave: () => void }) {
+  const { fields } = form;
+  // Writes go through the car's ORIGINAL owner's hook; a driver change
+  // is sent as member_id in the same update.
+  const { updateCar, deleteCar } = useCars(car.member_id);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const photo = fields.photoUri ?? car.photo_url ?? null;
+  const carName = useMemo(() => `${car.year} ${car.make} ${car.model}`, [car]);
+
+  const showError = (m: string | null) => {
+    setError(m);
+    if (m) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
+  const save = async () => {
+    if (saving) return;
+    const problem = vehicleProblem(fields);
+    if (problem) {
+      showError(problem);
+      return;
+    }
+    setSaving(true);
+    showError(null);
+    try {
+      const reassigned = fields.memberId && fields.memberId !== car.member_id;
+      await updateCar(car.id, { ...form.carDetails(), ...(reassigned ? { member_id: fields.memberId } : {}) }, fields.photoUri ?? undefined);
+      leave();
+    } catch (err) {
+      showError(`Couldn’t save the changes: ${describeError(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    setDeleting(true);
+    try {
+      await deleteCar(car.id);
+      setConfirmOpen(false);
+      leave();
+    } catch (err) {
+      setDeleteError(describeError(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.frame}>
+          <View style={styles.editHeader}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back without saving" onPress={leave} hitSlop={8} style={styles.editHeaderSide}>
+              <Text style={styles.backLink}>‹ Back</Text>
+            </Pressable>
+            <Text style={styles.headerTitle} accessibilityRole="header">Edit car</Text>
+            <View style={[styles.editHeaderSide, styles.alignEnd]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Save changes" onPress={() => void save()} disabled={saving} style={styles.savePill}>
+                {saving ? <ActivityIndicator color={colors.white} size="small" /> : <Text style={styles.savePillText}>Save</Text>}
+              </Pressable>
+            </View>
+          </View>
+
+          <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.editBody} keyboardShouldPersistTaps="handled">
+            {error ? (
+              <View style={styles.errorBanner} accessibilityRole="alert">
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            {/* 4:3, whole car visible (contain) — the rule from UI notes #1/#6. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={photo ? 'Change photo' : 'Add a photo'}
+              onPress={() => void form.actions.pickPhoto().then(showError)}
+              style={styles.hero}
+            >
+              <CarPicture uri={photo} color={fields.color} iconSize={120} />
+              <View style={styles.heroBadge}><StatusBadge status={fields.status} /></View>
+              <View style={styles.changePhoto}>
+                <MaterialCommunityIcons name="camera-outline" size={16} color={colors.white} />
+                <Text style={styles.changePhotoText}>{photo ? 'Change photo' : 'Add photo'}</Text>
+              </View>
+            </Pressable>
+
+            <View>
+              <SectionLabel>Whose &amp; what</SectionLabel>
+              <View style={[partStyles.card, styles.gapMd]}>
+                {members.length > 1 ? (
+                  <>
+                    <Text style={styles.cardLabel}>Driver</Text>
+                    <MemberChips members={members} selectedId={fields.memberId} youId={youId} onSelect={form.set.setMemberId} />
+                  </>
+                ) : null}
+                <Text style={styles.cardLabel}>What is this car?</Text>
+                <StatusChips status={fields.status} onChange={form.set.setStatus} />
+              </View>
+            </View>
+
+            <View>
+              <SectionLabel>The car</SectionLabel>
+              <View style={[partStyles.card, styles.carCard]}>
+                <VehicleRows form={form} flat />
+                <View style={styles.divider} />
+                <Text style={[styles.cardLabel, styles.colourLabel]}>Colour{fields.color ? ` — ${fields.color}` : ''}</Text>
+                <ColorSwatches color={fields.color} onChange={form.set.setColor} />
+              </View>
+            </View>
+
+            <View>
+              <SectionLabel>The story</SectionLabel>
+              <View style={partStyles.card}>
+                <StoryFields form={form} />
+              </View>
+            </View>
+
+            <Pressable accessibilityRole="button" style={styles.removeButton} onPress={() => setConfirmOpen(true)}>
+              <Text style={styles.removeText}>Remove this car</Text>
             </Pressable>
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
 
-      <PickerSheet
-        visible={sheet === 'year'}
-        title="Year"
-        options={YEAR_OPTIONS}
-        selected={year}
-        onSelect={chooseYear}
-        onClose={() => setSheet(null)}
-      />
-      <PickerSheet
-        visible={sheet === 'make'}
-        title="Make"
-        options={makeOptions}
-        selected={make}
-        searchable
-        loading={makeOptionsLoading}
-        note={makeOptionsNote}
-        onSelect={chooseMake}
-        onClose={() => setSheet(null)}
-        manualLabel="Not listed? Type it"
-        onManual={() => {
-          setSheet(null);
-          setMakeTyped(true);
-        }}
-      />
-      <PickerSheet
-        visible={sheet === 'trim'}
-        title="Trim"
-        note={`EPA engine / transmission options for the ${year} ${make} ${model}.`}
-        options={trimOptions}
-        selected={trim}
-        onSelect={(value) => {
-          setTrim(value);
-          setSheet(null);
-        }}
-        onClose={() => setSheet(null)}
-        manualLabel="Not listed? Type it"
-        onManual={() => {
-          setSheet(null);
-          setTrimTyped(true);
+      <ConfirmModal
+        visible={confirmOpen}
+        title={`Remove the ${carName}?`}
+        body="This deletes the car, its photo and its story for everyone in the family. It can’t be undone."
+        confirmLabel="Remove"
+        destructive
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => void remove()}
+        onCancel={() => {
+          setConfirmOpen(false);
+          setDeleteError(null);
         }}
       />
     </SafeAreaView>
   );
 }
 
-/** Looks like a text box but opens a list when tapped. */
-function SelectField({ label, value, placeholder, onPress }: { label: string; value: string; placeholder: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${value || 'not chosen'}. Opens a list.`}
-      style={[styles.input, styles.selectField]}
-      onPress={onPress}
-    >
-      <Text style={[styles.selectText, !value && styles.selectPlaceholder]} numberOfLines={1}>
-        {value || placeholder}
-      </Text>
-      <MaterialCommunityIcons name="chevron-down" size={20} color={colors.muted} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  safe: { flex: 1, backgroundColor: colors.background },
-  // maxWidth keeps the form phone-shaped on desktop web / tablets.
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
+  safe: { flex: 1, backgroundColor: colors.paper },
+  // maxWidth keeps it phone-shaped on desktop web and tablets.
   frame: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  gapLg: { gap: space.lg },
+  gapMd: { gap: space.md },
+  alignEnd: { alignItems: 'flex-end' },
 
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  closeButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.surfaceAlt,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: { flex: 1, textAlign: 'center', fontSize: font.heading, fontWeight: '800', color: colors.ink },
-  saveChip: {
-    minWidth: 68,
-    height: 40,
-    borderRadius: radius.pill,
+  sheetTop: { paddingHorizontal: space.xl, paddingTop: space.sm },
+  grabber: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: colors.borderStrong },
+  headerRow: { flexDirection: 'row', alignItems: 'center', minHeight: MIN_TAP, marginTop: 6 },
+  headerSide: { width: 64, minHeight: MIN_TAP, justifyContent: 'center' },
+  cancelText: { fontSize: font.body, color: colors.muted },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: font.body, fontWeight: '700', color: colors.ink },
+  progress: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  progressBar: { flex: 1, height: 5, borderRadius: 3, backgroundColor: colors.border },
+  progressBarOn: { backgroundColor: colors.primary },
+  stepLine: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm, marginTop: 6 },
+  stepText: { fontSize: font.tiny, color: colors.muted, flexShrink: 1 },
+  stepName: { color: colors.primary, fontWeight: '700' },
+
+  body: { paddingHorizontal: space.xl, paddingTop: 14, paddingBottom: space.xxl },
+  stepHeading: { fontFamily: font.brandFamily, fontSize: font.display, color: colors.primaryDark, marginTop: 22, marginBottom: space.md },
+  subLabel: { fontSize: font.small, fontWeight: '600', color: colors.muted, marginBottom: space.sm },
+  soloNote: { fontSize: font.label, color: colors.text, lineHeight: 20 },
+
+  footer: { flexDirection: 'row', gap: 10, paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, backgroundColor: colors.paper },
+  backButton: { width: 104, height: 56, borderRadius: 28, backgroundColor: colors.paperDeep, alignItems: 'center', justifyContent: 'center' },
+  backText: { fontSize: font.body, fontWeight: '700', color: colors.text },
+  nextButton: {
+    flex: 1,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: space.lg,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
   },
-  saveChipText: { color: colors.white, fontWeight: '700', fontSize: font.label },
+  nextText: { color: colors.white, fontSize: 17, fontWeight: '700' },
+  disabled: { opacity: 0.7 },
 
-  container: { padding: space.xl, paddingBottom: space.xxl * 2 },
-  label: { fontSize: font.small, fontWeight: '700', color: colors.text, marginTop: space.xl, marginBottom: space.sm },
-  firstLabel: { marginTop: 0 },
-  hint: { fontSize: font.tiny, color: colors.muted, marginTop: space.sm, lineHeight: 17 },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    fontSize: font.body,
-    color: colors.ink,
-    backgroundColor: colors.surface,
-    minHeight: MIN_TAP + 4,
-  },
-  storyInput: { minHeight: 110 },
-  selectField: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  selectText: { flex: 1, fontSize: font.body, color: colors.ink },
-  selectPlaceholder: { color: colors.placeholder },
-  inlineLink: { minHeight: MIN_TAP, justifyContent: 'center' },
-  inlineLinkText: { color: colors.primary, fontSize: font.small, fontWeight: '700' },
-  fieldRow: { flexDirection: 'row', gap: space.md },
-  yearField: { width: 104 },
-
-  errorBanner: {
-    backgroundColor: colors.dangerSoft,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: radius.md,
-    padding: space.md,
-    marginBottom: space.lg,
-  },
+  errorBanner: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: radius.md, padding: space.md, marginTop: space.lg },
   errorText: { color: colors.danger, fontSize: font.label, lineHeight: 20 },
+  errorAboveFooter: { marginHorizontal: space.xl, marginTop: space.sm, marginBottom: 0 },
 
-  suggestionBox: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    marginTop: space.sm,
-    backgroundColor: colors.surface,
-    overflow: 'hidden',
-  },
-  suggestionRow: { minHeight: MIN_TAP, justifyContent: 'center', paddingHorizontal: space.md, borderBottomWidth: 1, borderBottomColor: colors.surfaceAlt },
-  suggestion: { fontSize: font.body, color: colors.ink },
-
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip: {
-    minHeight: 40,
-    justifyContent: 'center',
-    paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
-  },
-  chipWithIcon: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md },
-  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: font.label, color: colors.text, fontWeight: '600' },
-  chipTextSelected: { color: colors.white },
-
-  photoFrame: {
-    width: '100%',
-    height: 190,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceAlt,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  photoEmpty: { backgroundColor: colors.surface, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderStrong, gap: space.sm },
-  photoEmptyText: { color: colors.primary, fontSize: font.label, fontWeight: '700' },
-  photoImage: { width: '100%', height: '100%' },
-  changePhotoChip: {
+  photoBox: { width: '100%', aspectRatio: 4 / 3, borderRadius: 20, overflow: 'hidden', backgroundColor: '#F3EEE6', alignItems: 'center', justifyContent: 'center' },
+  photoBoxEmpty: { backgroundColor: colors.surface, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderStrong, gap: space.xs },
+  photoEmptyText: { color: colors.primary, fontSize: font.body, fontWeight: '700' },
+  photoEmptyHint: { color: colors.muted, fontSize: font.tiny },
+  changePhoto: {
     position: 'absolute',
-    right: space.sm,
-    bottom: space.sm,
+    right: space.md,
+    bottom: space.md,
+    height: 38,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    backgroundColor: 'rgba(15,23,42,0.75)',
-    borderRadius: radius.pill,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
+    gap: 6,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15,23,42,0.78)',
   },
-  changePhotoText: { color: colors.white, fontSize: font.tiny, fontWeight: '700' },
-  findPhotoLink: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: MIN_TAP, marginTop: space.xs },
-  findPhotoText: { color: colors.accent, fontWeight: '700', fontSize: font.label },
+  changePhotoText: { color: colors.white, fontSize: font.small, fontWeight: '700' },
+  findLink: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: MIN_TAP },
+  findText: { color: colors.accent, fontWeight: '700', fontSize: font.label },
 
-  colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
-  swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.borderStrong },
-  swatchSelected: { borderWidth: 3, borderColor: colors.primary },
+  editHeader: { flexDirection: 'row', alignItems: 'center', minHeight: MIN_TAP, paddingHorizontal: space.xl, paddingTop: space.sm },
+  editHeaderSide: { width: 80, minHeight: MIN_TAP, justifyContent: 'center' },
+  backLink: { fontSize: font.body, fontWeight: '600', color: colors.primary },
+  savePill: { height: 34, minWidth: 64, paddingHorizontal: space.lg, borderRadius: 17, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  savePillText: { color: colors.white, fontSize: 15, fontWeight: '700' },
+  editBody: { paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 40, gap: 18 },
+  hero: { width: '100%', aspectRatio: 4 / 3, borderRadius: 24, overflow: 'hidden' },
+  heroBadge: { position: 'absolute', left: space.md, top: space.md },
+  cardLabel: { fontSize: 15, color: colors.muted },
+  carCard: { paddingVertical: space.xs },
+  divider: { height: 1, backgroundColor: colors.surfaceAlt },
+  colourLabel: { marginTop: space.md, marginBottom: space.md },
+  removeButton: { height: 50, borderRadius: radius.lg, backgroundColor: colors.dangerSoft, alignItems: 'center', justifyContent: 'center', marginTop: space.sm },
+  removeText: { fontSize: 15, fontWeight: '700', color: colors.danger },
 
-  moreDetailsToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    marginTop: space.xl,
-    minHeight: MIN_TAP + 8,
-  },
-  moreDetailsText: { color: colors.primary, fontSize: font.label, fontWeight: '700' },
-
-  primaryButton: {
-    alignSelf: 'stretch',
-    minHeight: MIN_TAP + 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingHorizontal: space.lg,
-  },
-  primaryButtonText: { color: colors.white, fontSize: font.body, fontWeight: '700' },
-  bottomSave: { marginTop: space.xxl },
-
-  successScreen: { flex: 1, backgroundColor: colors.background },
   successInner: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', padding: space.xxl },
-  successTitle: { fontFamily: font.brandFamily, fontSize: font.display, textAlign: 'center', color: colors.ink, marginTop: space.lg },
+  successTitle: { fontFamily: font.brandFamily, fontSize: font.display, textAlign: 'center', color: colors.primaryDark, marginTop: space.lg },
   successCar: { fontSize: font.heading, fontWeight: '700', color: colors.primary, marginTop: space.lg, textAlign: 'center' },
   successDriver: { fontSize: font.label, color: colors.muted, marginTop: space.xs, marginBottom: space.xxl },
-  inviteNotice: { color: colors.success, fontSize: font.small, fontWeight: '600', marginTop: space.md, textAlign: 'center', lineHeight: 18 },
-  secondaryButton: {
-    alignSelf: 'stretch',
-    minHeight: MIN_TAP + 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.primary,
-    borderRadius: radius.md,
-    marginTop: space.md,
-  },
-  secondaryButtonText: { color: colors.primary, fontSize: font.body, fontWeight: '700' },
+  wideButton: { alignSelf: 'stretch', height: 56, borderRadius: 28, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
+  notice: { color: colors.success, fontSize: font.small, fontWeight: '600', marginTop: space.md, textAlign: 'center', lineHeight: 18 },
+  outlineButton: { alignSelf: 'stretch', height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: space.md },
+  outlineText: { color: colors.primary, fontSize: font.body, fontWeight: '700' },
   textButton: { minHeight: MIN_TAP, alignItems: 'center', justifyContent: 'center', marginTop: space.sm },
   textButtonLabel: { color: colors.text, fontSize: font.label, fontWeight: '600' },
   saleLink: { color: colors.accent, fontSize: font.small, fontWeight: '600' },
