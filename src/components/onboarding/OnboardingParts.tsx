@@ -2,7 +2,6 @@ import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
-import { CarPicture } from '@/components/carForm/CarFormParts';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 
 const logo = require('../../../assets/logo.png');
@@ -122,14 +121,19 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
 
 const STACK_W = 342;
 const STACK_H = 318;
+// Welcome option W2 "through the decades" (chosen by Malcolm 2026-11-29,
+// canvas page "3 · Logo & welcome options"): three eras of family car in
+// one modern illustration style, on soft neutral grounds. The pictures
+// are PNGs (@2x/@3x) drawn from the canvas's ModernCar component — image
+// files, so no react-native-svg package is needed.
 const POLAROIDS = [
-  { left: 6, top: 34, width: 158, art: 104, rotate: '-8deg', color: 'Maroon', label: 'Grandpa’s ’77 Impala', first: false },
-  { left: 188, top: 8, width: 158, art: 104, rotate: '6deg', color: 'Green', label: 'Mom’s ’89 Civic', first: false },
-  { left: 92, top: 150, width: 182, art: 118, rotate: '-1deg', color: 'Blue', label: 'My ’98 Mustang', first: true },
+  { left: 6, top: 34, width: 158, art: 104, rotate: '-8deg', bg: '#F2EDE6', image: require('../../../assets/welcome/car-wagon.png'), label: 'Grandpa’s ’77 wagon', first: false },
+  { left: 188, top: 8, width: 158, art: 104, rotate: '6deg', bg: '#E5EFEC', image: require('../../../assets/welcome/car-hatch.png'), label: 'Mom’s ’96 hatch', first: false },
+  { left: 92, top: 150, width: 182, art: 118, rotate: '-1deg', bg: '#E3EAF3', image: require('../../../assets/welcome/car-ev.png'), label: 'My ’24 EV', first: true },
 ] as const;
 
 /**
- * Three tilted photo cards (mockup `hf-welcome`). Drawn at the mockup's
+ * Three tilted photo cards (mockup `hf-welcome`, pictures from option W2). Drawn at the mockup's
  * own 342×318 size, then scaled as one piece so small phones keep the
  * same composition — just smaller. Decorative: hidden from screen
  * readers (the headline says what the app is).
@@ -154,8 +158,8 @@ export function PolaroidStack({ scale }: { scale: number }) {
       >
         {POLAROIDS.map((p) => (
           <View key={p.label} style={[styles.polaroid, { left: p.left, top: p.top, width: p.width, transform: [{ rotate: p.rotate }] }]}>
-            <View style={[styles.polaroidArt, { height: p.art }]}>
-              <CarPicture uri={null} color={p.color} iconSize={p.first ? 76 : 64} />
+            <View style={[styles.polaroidArt, { height: p.art, backgroundColor: p.bg }]}>
+              <Image source={p.image} style={styles.polaroidImage} resizeMode="contain" accessible={false} />
             </View>
             <View style={styles.polaroidCaption}>
               <Text style={[styles.polaroidText, p.first && styles.polaroidTextMain]} numberOfLines={1}>{p.label}</Text>
@@ -278,7 +282,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 5,
   },
-  polaroidArt: { borderRadius: 9, overflow: 'hidden' },
+  polaroidArt: { borderRadius: 9, overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 8 },
+  polaroidImage: { width: '100%', height: '100%' },
   polaroidCaption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 4 },
   polaroidText: { fontSize: 12, fontWeight: '600', color: colors.text, flexShrink: 1 },
   // 12pt (mockup 13): React Native's text is a touch wider than the
