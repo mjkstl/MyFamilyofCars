@@ -20,7 +20,9 @@ import type { Member } from '@/types/database';
  *      the relationship words): Mom/Dad one row up, Son/Daughter one row
  *      down, Grandma two rows up, Brother/Spouse/Cousin the same row,
  *      Aunt/Uncle one row up, Niece/Nephew one row down. Unknown words
- *      land in the anchor's row.
+ *      land in the anchor's row — but since Tree round 4 the Tree screen
+ *      takes such people OFF the canvas first (splitPlacedMembers) and
+ *      shows them on a "Not on the tree yet" shelf.
  *   3. Display-only couples: the anchor + their spouse, and up to two
  *      Mom/Dad words, and up to two grandparent words, each share one
  *      node ("Joe & Rose" in the mockup). Nothing is written back.
@@ -127,6 +129,50 @@ export function relationshipWord(label: string | null | undefined): string {
 /** Row offset from the anchor for a relationship word, or undefined if unknown. */
 export function generationDelta(label: string | null | undefined): number | undefined {
   return GENERATION_DELTA[relationshipWord(label)];
+}
+
+/**
+ * Tree round 4 (Malcolm, iPhone 2026-12-14, "The Keegan's", 10 people):
+ * Ashley, Vivie, V, J and Dad had no parent link and no relationship
+ * word this file knows, so rule 2 dropped each into the anchor's row as
+ * its own root — a row of names beside him with no lines. That isn't a
+ * place on the tree; it's "we don't know yet".
+ *
+ * Someone is UNPLACED when ALL of these are true:
+ *   - they are not the anchor;
+ *   - they have no usable parent link (one pointing at someone else in
+ *     this family — a link to a stranger or to themselves doesn't count);
+ *   - their relationship word is unknown to GENERATION_DELTA (blank too);
+ *   - nobody in the family has a usable parent link pointing at THEM
+ *     (otherwise taking them off would cut their linked children loose).
+ *
+ * The screen draws only `placed` on the canvas and shows `unplaced` on a
+ * "Not on the tree yet" shelf. Both keep the input order (oldest first).
+ */
+export function splitPlacedMembers(
+  members: readonly Member[],
+  anchorId: string | null | undefined,
+): { placed: Member[]; unplaced: Member[] } {
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const anchor = (anchorId && byId.get(anchorId)) || members[0] || null;
+  const usableParentId = (m: Member): string | null =>
+    m.parent_member_id && m.parent_member_id !== m.id && byId.has(m.parent_member_id) ? m.parent_member_id : null;
+  const hasLinkedChild = new Set<string>();
+  members.forEach((m) => {
+    const p = usableParentId(m);
+    if (p) hasLinkedChild.add(p);
+  });
+  const placed: Member[] = [];
+  const unplaced: Member[] = [];
+  for (const m of members) {
+    const onTree =
+      (anchor !== null && m.id === anchor.id) ||
+      usableParentId(m) !== null ||
+      generationDelta(m.relationship) !== undefined ||
+      hasLinkedChild.has(m.id);
+    (onTree ? placed : unplaced).push(m);
+  }
+  return { placed, unplaced };
 }
 
 export interface TreeNode {

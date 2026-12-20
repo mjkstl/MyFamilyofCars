@@ -129,18 +129,34 @@ export function useMembers(familyId: string | undefined) {
   );
 
   /**
-   * v2 slice 6 — a joiner's "where do you fit?" answer. Updates ONLY the
-   * joiner's own row (allowed by the existing "members can be updated by
-   * family members" policy — no new policy, RPC or migration). A parent
-   * pick is written exactly like `addChildMember`: manual + confirmed.
+   * Puts ONE person on the tree: their own row, nobody else's.
+   *   - v2 slice 6: a joiner's "Where do you fit?" answer (memberId = self).
+   *   - Tree round 4: anyone in the family placing someone from the
+   *     "Not on the tree yet" shelf (memberId = that person).
+   * Allowed by the existing "members can be updated by family members"
+   * policy (0001_init.sql; 0008 only forbids moving a row to another
+   * family) — no new policy, RPC or migration. A parent pick is written
+   * exactly like `addChildMember`: manual + confirmed. `placementPatch`
+   * refuses a parent outside the family and any loop.
+   *
+   * The `.eq('family_id', …)` is belt-and-braces: the row must be in the
+   * family on screen, even if a stale list were ever passed in.
    */
   const placeMember = useCallback(
-    async (selfId: string, choice: PlacementChoice, anchorId: string | null | undefined) => {
+    async (memberId: string, choice: PlacementChoice, anchorId: string | null | undefined) => {
       if (!familyId) throw new Error('No family loaded.');
-      if (!members.some((m) => m.id === selfId)) throw new Error('Your entry is not in this family yet — try again.');
-      const patch = placementPatch(choice, selfId, members, anchorId);
-      const { error: err } = await supabase.from('members').update(patch).eq('id', selfId);
+      if (!members.some((m) => m.id === memberId)) throw new Error('That person isn’t in this family any more — close this and try again.');
+      const patch = placementPatch(choice, memberId, members, anchorId);
+      const { data, error: err } = await supabase
+        .from('members')
+        .update(patch)
+        .eq('id', memberId)
+        .eq('family_id', familyId)
+        .select('id');
       if (err) throw err;
+      // RLS hides a row you may not update: the request "succeeds" with
+      // nothing changed. Say so instead of pretending it saved.
+      if (Array.isArray(data) && data.length === 0) throw new Error('Nothing was saved — you may not be allowed to change this person. Reopen the app and try again.');
       await refresh();
     },
     [familyId, members, refresh]

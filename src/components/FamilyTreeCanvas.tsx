@@ -96,6 +96,49 @@ export function fitZoom(frameWidth: number, contentWidth: number): number {
   return fitting.length ? fitting[fitting.length - 1] : READABLE_ZOOM;
 }
 
+/** The + / − column (mockup hf-tree: top-right, 12pt in, 36pt buttons).
+ * The styles below use these numbers, so the rule and the drawing agree. */
+export const ZOOM_CONTROLS = { right: 12, top: 12, size: 36, gap: 8, clearance: 6 } as const;
+
+/** Horizontal scroll the canvas opens at: centred on you when the tree
+ * is wider than the card, otherwise 0. Same maths as the open effect. */
+export function startScrollX(focusX: number | null, zoom: number, scaledW: number, frameWidth: number): number {
+  if (focusX === null || scaledW <= frameWidth) return 0;
+  return Math.max(0, Math.min(focusX * zoom - frameWidth / 2, scaledW - frameWidth));
+}
+
+/**
+ * Tree round 4 (Malcolm, iPhone: the +/− buttons covered "Dad"): empty
+ * space to add above the top row so that, at the START position, no node
+ * sits under the zoom column. 0 when nothing collides, so a normal tree
+ * looks exactly like the mockup; otherwise just enough to clear the
+ * buttons. Pure → unit-tested.
+ *
+ * `offsetX` is the centring margin when the tree is narrower than the
+ * card; `scrollX` is the horizontal scroll it opens at (startScrollX).
+ */
+export function controlsTopInset(args: {
+  nodes: readonly { x: number; y: number; width: number }[];
+  zoom: number;
+  offsetX: number;
+  scrollX: number;
+  frameWidth: number;
+}): number {
+  const { nodes, zoom, offsetX, scrollX, frameWidth } = args;
+  if (frameWidth <= 0) return 0;
+  const c = ZOOM_CONTROLS;
+  const left = frameWidth - c.right - c.size - c.clearance;
+  const bottom = c.top + c.size * 2 + c.gap + c.clearance;
+  let inset = 0;
+  for (const n of nodes) {
+    const screenLeft = offsetX + n.x * zoom - scrollX;
+    const screenRight = screenLeft + n.width * zoom;
+    const screenTop = n.y * zoom;
+    if (screenRight > left && screenLeft < frameWidth && screenTop < bottom) inset = Math.max(inset, bottom - screenTop);
+  }
+  return Math.ceil(inset);
+}
+
 /** Soft avatar colours from the mockup, picked by join order. */
 const AVATAR_TINTS = [
   { bg: '#FDE7E7', ink: '#991B1B' },
@@ -308,6 +351,11 @@ export default function FamilyTreeCanvas({
   // Where to scroll right after the next zoom re-render (pinch focal point).
   const pendingScroll = useRef<{ x: number; y: number } | null>(null);
   const pinchStart = useRef(1);
+  // True once the canvas has made its opening scroll. From then on the
+  // zoom-column check uses where the user actually is, not where the
+  // canvas would open (the tree can grow while you look at it — e.g.
+  // placing someone from the "Not on the tree yet" shelf).
+  const opened = useRef(false);
 
   const tintIndex = useMemo(() => new Map(members.map((m, i) => [m.id, i])), [members]);
   const tintOf = (id: string) => tintIndex.get(id) ?? 0;
@@ -319,20 +367,39 @@ export default function FamilyTreeCanvas({
   }, [frame.width, layout.width]);
 
   const z = zoom ?? 1;
+  // Space kept above the top row so the zoom column never covers a node
+  // at the start position (see controlsTopInset). Worked out while the
+  // tree is still at its opening zoom; frozen once the user zooms, so
+  // nothing jumps under their fingers.
+  const [topInset, setTopInset] = useState(0);
   const sizeAt = (zz: number) => {
     const scaledW = layout.width * zz;
     const scaledH = layout.height * zz;
     const contentW = Math.max(frame.width, scaledW);
-    const contentH = Math.max(frame.height, scaledH + overlaySpace);
+    const contentH = Math.max(frame.height, scaledH + topInset + overlaySpace);
     return { scaledW, scaledH, contentW, contentH, padX: (contentW - scaledW) / 2 };
   };
   const { scaledW, scaledH, contentW, contentH, padX: offsetX } = sizeAt(z);
 
+  useEffect(() => {
+    if (zoom === null || userZoomed.current || frame.width <= 0) return;
+    const scrollX = opened.current ? scrollPos.current.x : startScrollX(layout.focusX, zoom, scaledW, frame.width);
+    setTopInset(controlsTopInset({ nodes: layout.nodes, zoom, offsetX, scrollX, frameWidth: frame.width }));
+  }, [zoom, layout, frame.width, scaledW, offsetX]);
+
   // Open centred on you when the tree is wider than the card.
   useEffect(() => {
-    if (zoom === null || userZoomed.current || layout.focusX === null || scaledW <= frame.width) return;
-    const x = Math.max(0, Math.min(layout.focusX * z - frame.width / 2, scaledW - frame.width));
-    const id = setTimeout(() => hScroll.current?.scrollTo({ x, animated: false }), 0);
+    if (zoom === null || userZoomed.current) return;
+    if (layout.focusX === null || scaledW <= frame.width) {
+      opened.current = true;
+      return;
+    }
+    const x = startScrollX(layout.focusX, z, scaledW, frame.width);
+    const id = setTimeout(() => {
+      hScroll.current?.scrollTo({ x, animated: false });
+      scrollPos.current = { ...scrollPos.current, x };
+      opened.current = true;
+    }, 0);
     return () => clearTimeout(id);
     // Only on first fit, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -358,7 +425,7 @@ export default function FamilyTreeCanvas({
     const after = sizeAt(newZ);
     pendingScroll.current = {
       x: focalScroll({ scroll: scrollPos.current.x, focal: fx, oldZ, newZ, oldPad: before.padX, newPad: after.padX, contentSize: after.contentW, frameSize: frame.width }),
-      y: focalScroll({ scroll: scrollPos.current.y, focal: fy, oldZ, newZ, oldPad: 0, newPad: 0, contentSize: after.contentH, frameSize: frame.height }),
+      y: focalScroll({ scroll: scrollPos.current.y, focal: fy, oldZ, newZ, oldPad: topInset, newPad: topInset, contentSize: after.contentH, frameSize: frame.height }),
     };
     userZoomed.current = true;
     setZoom(newZ);
@@ -438,7 +505,7 @@ export default function FamilyTreeCanvas({
               style={{
                 position: 'absolute',
                 left: offsetX,
-                top: 0,
+                top: topInset,
                 width: layout.width,
                 height: layout.height,
                 // Scale about the top-left corner (translate, then scale
@@ -564,11 +631,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addLabel: { fontSize: 12, fontWeight: '600', color: colors.muted, marginTop: 2, backgroundColor: colors.surface, borderRadius: 6, paddingHorizontal: 4 },
-  zoomColumn: { position: 'absolute', right: 12, top: 12, gap: 8 },
+  zoomColumn: { position: 'absolute', right: ZOOM_CONTROLS.right, top: ZOOM_CONTROLS.top, gap: ZOOM_CONTROLS.gap },
   // 36pt button + 4pt hitSlop on each side = 44pt tap target.
   zoomButton: {
-    width: 36,
-    height: 36,
+    width: ZOOM_CONTROLS.size,
+    height: ZOOM_CONTROLS.size,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,

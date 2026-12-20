@@ -16,7 +16,10 @@ import AppLogoHeader from '@/components/AppLogoHeader';
 import HeaderAvatar from '@/components/HeaderAvatar';
 import CollectionCarRow from '@/components/CollectionCarRow';
 import FamilyTreeCanvas, { THUMBS_SHOWN, type MemberCarSummary } from '@/components/FamilyTreeCanvas';
-import { layoutFamilyTree } from '@/utils/familyTreeLayout';
+import { layoutFamilyTree, splitPlacedMembers } from '@/utils/familyTreeLayout';
+import { findAnchor } from '@/utils/onboarding';
+import NotOnTreeShelf from '@/components/tree/NotOnTreeShelf';
+import PlaceMemberSheet from '@/components/tree/PlaceMemberSheet';
 import ConfirmModal from '@/components/ConfirmModal';
 import type { TreeStackParamList, RootStackParamList } from '@/navigation/RootNavigator';
 import type { CarStatus, Member } from '@/types/database';
@@ -43,7 +46,7 @@ export default function MyTreeScreen() {
   // link shows here at once, and "Reset invite link" here reaches every
   // other screen (it used to update only this screen's own copy).
   const { family, currentMember, rotateInvite, syncInviteToken } = useFamilyStore();
-  const { members, loading, addMemberWithInference, addChildMember, updateMember } = useMembers(family?.id);
+  const { members, loading, addMemberWithInference, addChildMember, updateMember, placeMember } = useMembers(family?.id);
   // v2 slice 3: the tree canvas is the default view (approved design);
   // "Members" is the old card grid + all-cars list, one tap away.
   const [view, setView] = useState<'tree' | 'members'>('tree');
@@ -52,6 +55,8 @@ export default function MyTreeScreen() {
   // row. Narrow screens get a one-line banner instead.
   const narrow = useWindowDimensions().width < 360;
   const [addChildFor, setAddChildFor] = useState<Member | null>(null);
+  // Tree round 4: the person whose "Where does {name} fit?" sheet is open.
+  const [placing, setPlacing] = useState<Member | null>(null);
   const [savingChild, setSavingChild] = useState(false);
   const { cars: allCars, refresh: refreshCars } = useAllFamilyCars(family?.id);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
@@ -122,19 +127,24 @@ export default function MyTreeScreen() {
   const summaryOf = (memberId: string): MemberCarSummary => carSummary.get(memberId) ?? { count: 0, color: null, thumbs: [] };
 
   // Relationship words were typed by the family's creator, so the tree is
-  // drawn from their point of view. (The creator is always the first
-  // member; the user_id match is just the stricter check.)
-  const anchorId = members.find((m) => m.user_id && m.user_id === family?.created_by)?.id ?? members[0]?.id ?? null;
+  // drawn from their point of view. Same rule as onboarding (findAnchor):
+  // the creator's row, else the first member.
+  const anchor = useMemo(() => findAnchor(members, family?.created_by) ?? null, [members, family?.created_by]);
+  const anchorId = anchor?.id ?? null;
+  // Tree round 4: people the layout can't place (no parent link, no known
+  // relationship word, nobody linked under them) go on the "Not on the
+  // tree yet" shelf instead of a row of loose names beside the creator.
+  const { placed, unplaced } = useMemo(() => splitPlacedMembers(members, anchorId), [members, anchorId]);
   const treeLayout = useMemo(
     () =>
       layoutFamilyTree({
-        members,
+        members: placed,
         anchorId,
         addChildForId: currentMember?.id ?? null,
         focusMemberId: currentMember?.id ?? null,
         carCounts,
       }),
-    [members, anchorId, currentMember?.id, carCounts],
+    [placed, anchorId, currentMember?.id, carCounts],
   );
 
   // v2: Add Car is a root-level modal (also opened by the centre ＋),
@@ -429,6 +439,7 @@ export default function MyTreeScreen() {
       {topBar}
       {view === 'tree' ? (
         <View style={styles.canvasWrap}>
+          <NotOnTreeShelf people={unplaced} currentMemberId={currentMember?.id ?? null} onPick={setPlacing} />
           <FamilyTreeCanvas
             layout={treeLayout}
             members={members}
@@ -465,6 +476,18 @@ export default function MyTreeScreen() {
       />
       )}
 
+      <PlaceMemberSheet
+        person={placing}
+        placed={placed}
+        anchor={anchor}
+        currentMemberId={currentMember?.id ?? null}
+        onClose={() => setPlacing(null)}
+        onSave={(memberId, choice) => placeMember(memberId, choice, anchorId)}
+        onOpenCars={(member) => {
+          setPlacing(null);
+          navigation.navigate('MemberCarousel', { member });
+        }}
+      />
       <MemberEditModal
         member={editingMember}
         onClose={() => setEditingMember(null)}

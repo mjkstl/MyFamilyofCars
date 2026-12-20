@@ -61,7 +61,9 @@ export type PlacementChoice =
   | { kind: 'childOf'; parentId: string }
   | { kind: 'relation'; word: JoinerRelation };
 
-/** Columns written on the joiner's OWN member row. Only these keys. */
+/** Columns written on the placed person's member row (the joiner's own
+ * row in onboarding; anyone's row from the tree's "Not on the tree yet"
+ * shelf since Tree round 4). Only these keys. */
 export interface PlacementPatch {
   relationship: string;
   parent_member_id?: string;
@@ -75,14 +77,14 @@ export function findAnchor(members: readonly Member[], createdBy: string | null 
   return members.find((m) => m.user_id && createdBy && m.user_id === createdBy) ?? members[0];
 }
 
-/** True when `candidateParentId` is `selfId` or one of selfId's
+/** True when `candidateParentId` is `memberId` or one of memberId's
  * descendants — linking to them would make a loop in the tree. */
-function wouldLoop(selfId: string, candidateParentId: string, members: readonly Member[]): boolean {
+export function wouldLoop(memberId: string, candidateParentId: string, members: readonly Member[]): boolean {
   const byId = new Map(members.map((m) => [m.id, m]));
   let cursor: string | null | undefined = candidateParentId;
   const seen = new Set<string>();
   while (cursor && !seen.has(cursor)) {
-    if (cursor === selfId) return true;
+    if (cursor === memberId) return true;
     seen.add(cursor);
     cursor = byId.get(cursor)?.parent_member_id;
   }
@@ -90,7 +92,10 @@ function wouldLoop(selfId: string, candidateParentId: string, members: readonly 
 }
 
 /**
- * What to write on the joiner's own row for their choice.
+ * What to write on the placed person's row (`memberId`) for a choice.
+ * Slice 6: a joiner placing themselves. Tree round 4: anyone in the
+ * family placing someone from the "Not on the tree yet" shelf — same
+ * rules, same columns, same loop guard.
  *
  *   childOf  → a CONFIRMED MANUAL parent link — the same three columns
  *              `useMembers().addChildMember` writes for "Add child" on the
@@ -103,18 +108,58 @@ function wouldLoop(selfId: string, candidateParentId: string, members: readonly 
  * Never touches anybody else's row and never merges with an existing
  * placeholder member (that would be "claiming" — Phase 5 identity work).
  */
-export function placementPatch(choice: PlacementChoice, selfId: string, members: readonly Member[], anchorId: string | null | undefined): PlacementPatch {
+export function placementPatch(choice: PlacementChoice, memberId: string, members: readonly Member[], anchorId: string | null | undefined): PlacementPatch {
   if (choice.kind === 'relation') {
     if (!(JOINER_RELATIONS as readonly string[]).includes(choice.word)) throw new Error('Pick one of the listed relationships.');
     return { relationship: choice.word };
   }
   const parent = members.find((m) => m.id === choice.parentId);
   if (!parent) throw new Error('That person is not in this family.');
-  if (wouldLoop(selfId, parent.id, members)) throw new Error('You can’t be your own parent — pick someone else.');
+  if (wouldLoop(memberId, parent.id, members)) {
+    const who = members.find((m) => m.id === memberId)?.display_name?.trim() || 'Someone';
+    throw new Error(`${who} can’t be their own parent — pick someone else.`);
+  }
   return {
     relationship: parent.id === anchorId ? 'Child' : `Child of ${parent.display_name}`.slice(0, 80),
     parent_member_id: parent.id,
     parent_link_confidence: 'manual',
     parent_link_confirmed: true,
+  };
+}
+
+/* ─────────────── Tree round 4: placing someone from the shelf ─────────────── */
+
+/** Every line of the "Where does {name} fit?" sheet. Pure → tested.
+ * `isSelf`: the person being placed is you (a joiner who skipped).
+ * `anchorIsViewer`: the relationship words are relative to YOU. */
+export interface PlacementWording {
+  title: string;
+  help: string;
+  childQuestion: string;
+  relationQuestion: string;
+  saveLabel: string;
+  carsLabel: string;
+}
+
+export function placementWording(personName: string, anchorName: string | null | undefined, isSelf: boolean, anchorIsViewer: boolean): PlacementWording {
+  const first = personName.trim().split(/\s+/)[0] || 'this person';
+  const anchor = anchorIsViewer ? 'you' : (anchorName ?? '').trim() || 'the family';
+  if (isSelf) {
+    return {
+      title: 'Where do you fit?',
+      help: 'So you land in the right branch. You can change it later.',
+      childQuestion: 'Whose child are you?',
+      relationQuestion: `Or, what are you to ${anchor}?`,
+      saveLabel: 'Put me on the tree',
+      carsLabel: 'See my cars',
+    };
+  }
+  return {
+    title: `Where does ${first} fit?`,
+    help: `Pick whose child ${first} is, or what ${first} is to ${anchor}. You can change it later.`,
+    childQuestion: `Whose child is ${first}?`,
+    relationQuestion: `Or, what is ${first} to ${anchor}?`,
+    saveLabel: `Put ${first} on the tree`,
+    carsLabel: `See ${possessiveName(first)} cars`,
   };
 }

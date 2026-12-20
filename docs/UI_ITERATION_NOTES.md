@@ -77,6 +77,8 @@ read right on an actual phone. Expect rounds, not a single final pass.
 | 35 | App logo (`assets/icon.png`, `adaptive-icon.png`, `splash-icon.png`, `favicon.png`, `logo.png`) | Malcolm, 2026-11-29: "2 of the 3 balls look the same color" (gold 255,193,25 and pale gold 255,215,94) | 🟢 Resolved — verified on iPhone (Expo Go) 2026-12-14 (logo in the app header / Welcome; the home-screen icon itself still needs an EAS build) | Options on the mockups canvas, page "3 · Logo & welcome options". He chose **A · refresh**: centre dot → coral #FF6B4A, right dot → sky #7DD3FC; left gold, blue gradient, road and size unchanged. Done by recolouring ONLY the two dots in the existing files (edge-accurate, no halos, checked at 2× zoom and at favicon size), so nothing else in the icons moved. The app icon itself only shows in a real (EAS/TestFlight) build; Expo Go shows the logo in the app header, Welcome and onboarding screens. |
 | 36 | Welcome cars (`OnboardingParts.tsx` PolaroidStack, `assets/welcome/car-*.png`) | Malcolm, 2026-11-29: red/green/blue cartoon cars look outdated | 🟢 Resolved — verified on iPhone (Expo Go) 2026-12-14 | He chose **W2 · through the decades**: Grandpa’s ’77 wagon (burnt orange, wood panel), Mom’s ’96 hatch (teal), My ’24 EV (midnight blue) in one modern illustration style on soft neutral grounds. PNGs @1x/@2x/@3x drawn from the canvas’s `ModernCar` component — image files, NO react-native-svg package. The front card covers the end of "Grandpa’s ’7…" (same as the mockup). Not changed: the car icon used for cars with no photo elsewhere (tree tiles, Add Car preview, celebration) — a possible later round. |
 | 37 | Shared family store (v2 slice 7: `state/FamilyProvider.tsx`, `state/familyState.ts`) | Root cause behind rows 26, 27, 34: FOUR screens each held their own copy of the family (`useFamily()` in RootNavigator, Family Tree, Onboarding AND Print preview — the docs only knew of three), so a change made through one copy (reset invite link, rename) didn't reach the others until restart | 🟢 Resolved — verified on iPhone (Expo Go) 2026-12-20 | One `FamilyProvider` (App.tsx, above RootNavigator) holds the family + you. Actions: rename, rotate invite, sync a live-read token, refresh (quiet option), adopt, create, join, reset. `useFamily()` deleted so a second copy can't come back; `useCurrentFamily()` / `useCurrentMember()` keep their names. Trap avoided: create/join only SAVE the family; Onboarding hands it back and RootNavigator `adopt`s it — otherwise a joiner would skip "Where do you fit?". Onboarding no longer re-downloads the family when it finishes, and Print preview no longer downloads it on every open. Kept as a safety net: `fetchCurrentInviteToken` / `shareLiveInvite` — a relative can reset the link on THEIR phone, which no in-app store can know about; what the live read returns now updates the store too (Settings, car-saved, celebration, and a background read when the Tree's invite sheet opens). 20 new unit tests (state rules + name check + live-token hand-off). |
+| 38 | Family Tree — people with no place (Tree round 4: `utils/familyTreeLayout.ts` `splitPlacedMembers`, `components/tree/NotOnTreeShelf.tsx`, `components/tree/PlaceMemberSheet.tsx`, `hooks/useMembers.ts` `placeMember`) | Malcolm, iPhone 2026-12-14 ("The Keegan's", 10 people): Ashley, Vivie, V, J and Dad sat in his row, off to the right, with no lines | 🟡 Built 2026-12-20 — harness-verified; needs Malcolm's Expo Go check | Root cause: they have no parent link AND no relationship word the layout knows, so rule 2 of `layoutFamilyTree` put each in generation 0 as its own root — the layout's "don't know" looked like "same row as you". Option A (Malcolm's pick): such people (not the anchor, no usable parent link, unknown/blank word, nobody linked under them) leave the canvas for a "Not on the tree yet · N" shelf above the tree card. Tap one → bottom sheet "Where does {name} fit?" = slice 6's chooser (`Chip`, `JOINER_RELATIONS`, `placementPatch`): "Whose child is {name}?" (only people already on the tree, creator first) or "what is {name} to you/{creator}?". Save writes ONLY that person's row through the existing "members can be updated by family members" policy (0001; 0008 only blocks moving a row to another family) — no new RPC/policy/migration. `placeMember(memberId, …)` now places anyone; loop guard kept (message names the person); also refuses a save that changed no row. They move onto the tree at once. "See {name}'s cars" keeps their cars reachable; "Not now" closes. Sheet has KeyboardAvoidingView. 23 new unit tests. Taste calls: shelf look (dashed avatars, horizontal strip); parents offered = people on the tree only; at 320×568 the shelf costs ~70pt of tree height. |
+| 39 | Family Tree zoom buttons (`FamilyTreeCanvas.tsx`) | Malcolm, iPhone 2026-12-14: + / − covered "Dad" | 🟡 Built 2026-12-20 — harness-verified; needs Malcolm's Expo Go check | Root cause: the buttons float over the top-right of the canvas and nothing kept nodes out from under them; a wide top row reached that corner. Now `controlsTopInset` (pure, tested) checks where every node sits when the canvas opens (and, after it has opened, at your real scroll position whenever the tree changes); if any would sit under the buttons, the whole tree starts just low enough to clear them. A normal tree gets 0 extra space, so it still looks like the mockup (vertical column kept). Frozen once you zoom, so nothing jumps under your fingers. Harness: no avatar under the buttons at start or after each placement, 390 and 320. |
 
 *(Add new rows as issues are reported. Keep resolved rows — don't delete
 them — so the history of what broke and why stays visible.)*
@@ -86,6 +88,33 @@ them — so the history of what broke and why stays visible.)*
 *(Newest entry at the top. Each entry: date, what was reviewed/changed,
 what's still open, anything discovered that changes how a screen should be
 approached.)*
+
+- **2026-12-20 — Tree round 4: "Not on the tree yet" shelf + zoom buttons.**
+  Rows 38–39. Built on `95b178a` (slice 7, tree `9c0127b`) + the docs
+  commit (rows 27/37 verified).
+  - Root cause (row 38): a person with no parent link and no known word
+    was drawn in the anchor's row as a separate root. Rule kept pure and
+    tested (`splitPlacedMembers`); the screen draws only placed people.
+  - Placing someone else needs no database change: 0001's "members can be
+    updated by family members" covers any row in your family (checked
+    0002–0009: never dropped or narrowed; 0008 adds only the family_id
+    trigger). Uses the shared family store (`useFamilyStore`), no new
+    family fetch.
+  - Verified: typecheck 0; lint 0 errors / 5 warnings (unchanged); jest
+    153/153 (23 new); web build 0; harness 34/34 at 390/320, 0 page errors
+    — 10-person Keegan family with 5 unplaced: shelf shows 5, canvas 5;
+    Ashley → Spouse PATCH is `{relationship}` on Ashley's row only and she
+    joins Malcolm's node; Vivie → child of Malcolm writes a confirmed
+    manual link; Dad → Dad goes up a row; "Not now" saves nothing; "See
+    V's cars" opens her cars; shelf disappears when everyone is placed;
+    no avatar under the zoom buttons at start or after any placement.
+  - NOT verified: the iPhone (sheet feel, horizontal swipe of the shelf
+    vs. the tab bar, pinch after the new top space); the update on LIVE
+    Supabase (policy exists, only a real save proves it); a second phone
+    seeing the placement (it will on next refresh — no live sync).
+  - Seen, not changed (pre-existing, separate taste round): with 4+
+    children the opening zoom (never under 80%) leaves the first and last
+    child half off the card until you pan or pinch.
 
 - **2026-12-20 — slice 7 checked on iPhone; the `__reanimatedLoggerConfig`
   crash explained.** Malcolm, Expo Go: "all good" → rows 27 and 37 flipped
