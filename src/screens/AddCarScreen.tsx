@@ -37,6 +37,7 @@ import {
 import { ADD_CAR_STEPS, carTitle, stepProblem, vehicleProblem, type AddCarStepIndex } from '@/config/carForm';
 import { openVehicleSearch } from '@/utils/vehicleSearch';
 import { shareLiveInvite } from '@/services/familyInvite';
+import { useFamilyStore } from '@/state/FamilyProvider';
 import FirstCarCelebration from '@/components/onboarding/FirstCarCelebration';
 import type { OnboardingKind } from '@/utils/onboarding';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
@@ -376,16 +377,18 @@ function PhotoStep({ form, onError }: { form: CarForm; onError: (m: string | nul
 
 function SavedScreen({ car, number, familyId, onAddAnother, onDone }: { car: FamilyCar; number: number; familyId: string | undefined; onAddAnother: () => void; onDone: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
-  // v2 slice 6: share the LIVE token (read on tap), not the start-up
-  // copy from RootNavigator, which is dead after "Reset invite link" —
-  // same root cause and fix as Settings (UI notes row 26).
+  const { syncInviteToken } = useFamilyStore();
+  // Share the LIVE token (read on tap): the link may have been reset on
+  // another phone. What is read also updates the shared store (slice 7).
+  // History: slice 6 added this when the app kept separate family copies
+  // (UI notes rows 26 and 34).
   const invite = async () => {
     if (!familyId) {
       setNotice('Your family invite is not ready yet — try again from the Family Tree tab.');
       return;
     }
     try {
-      const result = await shareLiveInvite(familyId, 'car_saved');
+      const result = await shareLiveInvite(familyId, 'car_saved', syncInviteToken);
       if (result === 'copied') setNotice('Invite link copied — paste it into a text or email.');
     } catch (err) {
       setNotice(`Couldn’t share the invite: ${describeError(err)}`);

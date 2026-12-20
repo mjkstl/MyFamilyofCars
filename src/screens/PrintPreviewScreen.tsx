@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFamily } from '@/hooks/useFamily';
+import { useCurrentFamily } from '@/navigation/CurrentMemberContext';
 import { useAllFamilyCars } from '@/hooks/useAllFamilyCars';
 import CollectionPhotoGallery from '@/components/CollectionPhotoGallery';
 import KeepsakeInterestModal from '@/components/KeepsakeInterestModal';
 import { trackEvent } from '@/services/analytics';
 
 export default function PrintPreviewScreen() {
-  const { family } = useFamily();
+  // Shared family (slice 7) — this used to re-download it on every open.
+  const family = useCurrentFamily();
   const { cars, loading } = useAllFamilyCars(family?.id);
   const [interestOpen, setInterestOpen] = useState(false);
 

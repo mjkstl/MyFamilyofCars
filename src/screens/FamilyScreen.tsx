@@ -15,7 +15,7 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import { useFamily } from '@/hooks/useFamily';
+import { useFamilyStore } from '@/state/FamilyProvider';
 import { useMembers } from '@/hooks/useMembers';
 import { useAllFamilyCars } from '@/hooks/useAllFamilyCars';
 import MemberTile from '@/components/MemberTile';
@@ -31,7 +31,7 @@ export default function FamilyScreen() {
   // just for this one cross-tab call) keeps this simple and still
   // type-checked at the call site below.
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { family, currentMember } = useFamily();
+  const { family, currentMember } = useFamilyStore();
   const { members, addMemberWithInference, updateMember, refresh: refreshMembers } = useMembers(family?.id);
   const { cars: allCars, refresh: refreshCars } = useAllFamilyCars(family?.id);
 

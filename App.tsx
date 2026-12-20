@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 
 import RootNavigator from '@/navigation/RootNavigator';
+import { FamilyProvider } from '@/state/FamilyProvider';
 import { supabaseConfigError } from '@/lib/supabase';
 import { appFonts } from '@/theme/fonts';
 import { colors } from '@/theme/tokens';
@@ -31,7 +32,11 @@ export default function App() {
             <Text style={styles.errorMessage}>{supabaseConfigError}</Text>
           </View>
         ) : (
-          <RootNavigator />
+          // One shared family for the whole app (v2 slice 7). Above
+          // RootNavigator so onboarding is inside it too.
+          <FamilyProvider>
+            <RootNavigator />
+          </FamilyProvider>
         )}
       </SafeAreaProvider>
     </GestureHandlerRootView>

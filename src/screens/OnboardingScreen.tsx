@@ -15,7 +15,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
-import { useFamily } from '@/hooks/useFamily';
+import { useFamilyStore, type FamilySession } from '@/state/FamilyProvider';
 import { useMembers } from '@/hooks/useMembers';
 import { getInviteTokenFromUrl } from '@/utils/inviteLink';
 import { lookupInviteFamilyName } from '@/services/familyInvite';
@@ -66,8 +66,14 @@ import type { Family, Member } from '@/types/database';
  */
 type Mode = 'welcome' | 'create' | 'join' | 'place';
 
-export default function OnboardingScreen({ onComplete }: { onComplete: (kind: OnboardingKind) => void }) {
-  const { createFamily, joinFamily } = useFamily();
+/**
+ * `onComplete` hands back the family that was created or joined.
+ * create/joinFamily only SAVE it (slice 7); RootNavigator publishes it
+ * with `adopt` once this screen is finished — for a joiner that is after
+ * "Where do you fit?", which would otherwise be skipped.
+ */
+export default function OnboardingScreen({ onComplete }: { onComplete: (kind: OnboardingKind, session: FamilySession) => void }) {
+  const { createFamily, joinFamily } = useFamilyStore();
   const [invitedToken] = useState(() => getInviteTokenFromUrl());
   const [mode, setMode] = useState<Mode>(invitedToken ? 'join' : 'welcome');
   const [name, setName] = useState('');
@@ -117,8 +123,8 @@ export default function OnboardingScreen({ onComplete }: { onComplete: (kind: On
     }
     setSubmitting(true);
     try {
-      await createFamily(familyName.trim(), name.trim(), avatarUri);
-      onComplete('created');
+      const created = await createFamily(familyName.trim(), name.trim(), avatarUri);
+      onComplete('created', created);
     } catch (err) {
       setFormError(describeError(err));
     } finally {
@@ -145,7 +151,7 @@ export default function OnboardingScreen({ onComplete }: { onComplete: (kind: On
   };
 
   if (mode === 'place' && joined) {
-    return <PlaceStep family={joined.family} self={joined.member} onDone={() => onComplete('joined')} />;
+    return <PlaceStep family={joined.family} self={joined.member} onDone={() => onComplete('joined', joined)} />;
   }
   if (mode === 'create') {
     return (

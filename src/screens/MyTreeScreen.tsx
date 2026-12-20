@@ -6,7 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Clipboard from 'expo-clipboard';
 
-import { useFamily } from '@/hooks/useFamily';
+import { useFamilyStore } from '@/state/FamilyProvider';
 import { useMembers } from '@/hooks/useMembers';
 import { useAllFamilyCars } from '@/hooks/useAllFamilyCars';
 import MemberTile from '@/components/MemberTile';
@@ -22,6 +22,7 @@ import type { TreeStackParamList, RootStackParamList } from '@/navigation/RootNa
 import type { CarStatus, Member } from '@/types/database';
 import { CARS_COLLECTION_CONFIG } from '@/config/collectionTypes';
 import { trackEvent } from '@/services/analytics';
+import { fetchCurrentInviteToken } from '@/services/familyInvite';
 import { buildInviteUrl, shareInvite } from '@/utils/inviteLink';
 import { colors, font, radius, space, MIN_TAP } from '@/theme/tokens';
 import { describeError } from '@/utils/describeError';
@@ -38,7 +39,10 @@ type Nav = CompositeNavigationProp<
 
 export default function MyTreeScreen() {
   const navigation = useNavigation<Nav>();
-  const { family, currentMember, rotateInvite } = useFamily();
+  // Shared family store (slice 7): a rename in Settings or a new invite
+  // link shows here at once, and "Reset invite link" here reaches every
+  // other screen (it used to update only this screen's own copy).
+  const { family, currentMember, rotateInvite, syncInviteToken } = useFamilyStore();
   const { members, loading, addMemberWithInference, addChildMember, updateMember } = useMembers(family?.id);
   // v2 slice 3: the tree canvas is the default view (approved design);
   // "Members" is the old card grid + all-cars list, one tap away.
@@ -144,6 +148,13 @@ export default function MyTreeScreen() {
     }
     setInviteNotice(null);
     setInviteOpen(true);
+    // Someone may have reset the link on ANOTHER phone. Read the live
+    // token in the background; if it changed, the store (and this sheet)
+    // update. A failure keeps the link we have — never blocks the sheet.
+    const familyId = family.id;
+    void fetchCurrentInviteToken(familyId)
+      .then((token) => syncInviteToken(familyId, token))
+      .catch(() => undefined);
     // Analytics must never block or break the invite itself.
     void trackEvent('invite_opened', {}, family.id).catch(() => undefined);
     if (allCars.some((car) => car.photo_url || car.memories)) {

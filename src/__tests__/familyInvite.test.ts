@@ -70,6 +70,22 @@ describe('shareLiveInvite (onboarding celebration + car saved, slice 6)', () => 
     await expect(shareLiveInvite('fam-9', 'test')).rejects.toBeTruthy();
     expect(mockShare).not.toHaveBeenCalled();
   });
+
+  it('hands the token it read to onToken (slice 7: keeps the shared store current)', async () => {
+    mockSingle.mockResolvedValue({ data: { invite_token: 'resetOnAnotherPhone' }, error: null });
+    mockShare.mockResolvedValue('shared');
+    const onToken = jest.fn();
+    await shareLiveInvite('fam-9', 'settings', onToken);
+    expect(onToken).toHaveBeenCalledWith('fam-9', 'resetOnAnotherPhone');
+    expect(onToken.mock.invocationCallOrder[0]).toBeLessThan(mockShare.mock.invocationCallOrder[0]);
+  });
+
+  it('does not call onToken when the read fails', async () => {
+    mockSingle.mockResolvedValue({ data: null, error: { message: 'offline' } });
+    const onToken = jest.fn();
+    await expect(shareLiveInvite('fam-9', 'settings', onToken)).rejects.toBeTruthy();
+    expect(onToken).not.toHaveBeenCalled();
+  });
 });
 
 describe('lookupInviteFamilyName (personal welcome)', () => {

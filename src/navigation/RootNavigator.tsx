@@ -4,7 +4,7 @@ import { NavigationContainer, createNavigationContainerRef, type NavigatorScreen
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 
-import { useFamily } from '@/hooks/useFamily';
+import { useFamilyStore } from '@/state/FamilyProvider';
 import OnboardingScreen from '@/screens/OnboardingScreen';
 import MyTreeScreen from '@/screens/MyTreeScreen';
 import MemberEditScreen from '@/screens/MemberEditScreen';
@@ -15,7 +15,6 @@ import PrintPreviewScreen from '@/screens/PrintPreviewScreen';
 import SettingsScreen from '@/screens/SettingsScreen';
 import HeaderAvatar from '@/components/HeaderAvatar';
 import AppTabBar from '@/navigation/AppTabBar';
-import { CurrentFamilyContext, CurrentMemberContext } from '@/navigation/CurrentMemberContext';
 import { colors, font } from '@/theme/tokens';
 import type { Car, Member } from '@/types/database';
 import type { OnboardingKind } from '@/utils/onboarding';
@@ -128,7 +127,10 @@ function MainTabs() {
 }
 
 export default function RootNavigator() {
-  const { loading, family, currentMember, refresh } = useFamily();
+  // v2 slice 7: the ONE shared family store (FamilyProvider in App.tsx).
+  // Screens read the same state through useCurrentFamily() /
+  // useCurrentMember(), so a rename or new invite link shows everywhere.
+  const { loading, family, currentMember, adopt } = useFamilyStore();
   // Set the moment onboarding completes: the app then opens the guided
   // first-car sheet (the real Add Car route, `onboarding` set) on top of
   // the tree, which ends on the celebration card (v2 slice 6).
@@ -145,62 +147,61 @@ export default function RootNavigator() {
   if (!family || !currentMember) {
     return (
       <OnboardingScreen
-        onComplete={(kind) => {
+        onComplete={(kind, session) => {
+          // Both updates land in one render: the tree mounts with the new
+          // family and onReady opens the guided first car. No re-download
+          // and no spinner flash (before slice 7 this re-read the family).
           setJustOnboarded(kind);
-          refresh();
+          adopt(session);
         }}
       />
     );
   }
 
   return (
-    <CurrentFamilyContext.Provider value={family}>
-    <CurrentMemberContext.Provider value={currentMember}>
-      <NavigationContainer
-        ref={navigationRef}
-        onReady={() => {
-          if (justOnboarded && navigationRef.isReady()) {
-            const kind = justOnboarded;
-            setJustOnboarded(null);
-            navigationRef.navigate('AddCar', { onboarding: kind });
-          }
-        }}
-      >
-        <RootStack.Navigator screenOptions={{ headerShown: false }}>
-          <RootStack.Screen name="MainTabs" component={MainTabs} options={{ title: 'My Family of Cars' }} />
-          <RootStack.Screen
-            name="ReorderCars"
-            component={CarReorderScreen}
-            options={{ ...stackHeader, presentation: 'modal', headerShown: true, title: 'Reorder cars', headerRight: undefined }}
-          />
-          <RootStack.Screen
-            name="Settings"
-            component={SettingsScreen}
-            // v2 slice 5 (mockup hf-settings): slides up as a sheet and
-            // draws its own "Settings" title + Done pill, like Add Car.
-            // No avatar on Settings itself — it would open the screen
-            // you are already on.
-            options={{ presentation: 'modal', headerShown: false, title: 'Settings' }}
-          />
-          <RootStack.Screen
-            name="AddCar"
-            component={AddCarScreen}
-            // AddCarScreen draws its own header. Adding = a sheet that
-            // slides up (mockup hf-add-car); editing = a normal page with
-            // "‹ Back" (mockup hf-edit-car). `title` is still set for
-            // screen readers and the web tab title.
-            // Onboarding's first car = full screen (mockup hf-first-car is a
-            // whole screen, and a swipe-down would skip it by accident).
-            options={({ route }) => ({
-              presentation: route.params?.car ? 'card' : route.params?.onboarding ? 'fullScreenModal' : 'modal',
-              headerShown: false,
-              title: addCarTitle(route.params),
-            })}
-          />
-        </RootStack.Navigator>
-      </NavigationContainer>
-    </CurrentMemberContext.Provider>
-    </CurrentFamilyContext.Provider>
+    <NavigationContainer
+      ref={navigationRef}
+      onReady={() => {
+        if (justOnboarded && navigationRef.isReady()) {
+          const kind = justOnboarded;
+          setJustOnboarded(null);
+          navigationRef.navigate('AddCar', { onboarding: kind });
+        }
+      }}
+    >
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Screen name="MainTabs" component={MainTabs} options={{ title: 'My Family of Cars' }} />
+        <RootStack.Screen
+          name="ReorderCars"
+          component={CarReorderScreen}
+          options={{ ...stackHeader, presentation: 'modal', headerShown: true, title: 'Reorder cars', headerRight: undefined }}
+        />
+        <RootStack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          // v2 slice 5 (mockup hf-settings): slides up as a sheet and
+          // draws its own "Settings" title + Done pill, like Add Car.
+          // No avatar on Settings itself — it would open the screen
+          // you are already on.
+          options={{ presentation: 'modal', headerShown: false, title: 'Settings' }}
+        />
+        <RootStack.Screen
+          name="AddCar"
+          component={AddCarScreen}
+          // AddCarScreen draws its own header. Adding = a sheet that
+          // slides up (mockup hf-add-car); editing = a normal page with
+          // "‹ Back" (mockup hf-edit-car). `title` is still set for
+          // screen readers and the web tab title.
+          // Onboarding's first car = full screen (mockup hf-first-car is a
+          // whole screen, and a swipe-down would skip it by accident).
+          options={({ route }) => ({
+            presentation: route.params?.car ? 'card' : route.params?.onboarding ? 'fullScreenModal' : 'modal',
+            headerShown: false,
+            title: addCarTitle(route.params),
+          })}
+        />
+      </RootStack.Navigator>
+    </NavigationContainer>
   );
 }
 

@@ -4,6 +4,7 @@ import { SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions }
 import { CarPicture, StatusBadge } from '@/components/carForm/CarFormParts';
 import { Confetti, Headline, PrimaryPill, TextAction, onboardingStyles as o } from '@/components/onboarding/OnboardingParts';
 import { shareLiveInvite } from '@/services/familyInvite';
+import { useFamilyStore } from '@/state/FamilyProvider';
 import { celebrationSubtitle, garageEyebrow, type OnboardingKind } from '@/utils/onboarding';
 import { colors, font, space } from '@/theme/tokens';
 import type { Car } from '@/types/database';
@@ -46,13 +47,14 @@ export default function FirstCarCelebration({
   const compact = height < 700;
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [sharing, setSharing] = useState(false);
+  const { syncInviteToken } = useFamilyStore();
 
   const invite = async () => {
     if (!familyId || sharing) return;
     setSharing(true);
     setNotice(null);
     try {
-      const result = await shareLiveInvite(familyId, kind === 'created' ? 'onboarding_celebration' : 'onboarding_joined');
+      const result = await shareLiveInvite(familyId, kind === 'created' ? 'onboarding_celebration' : 'onboarding_joined', syncInviteToken);
       if (result === 'copied') setNotice({ ok: true, text: 'Invite link copied — paste it into a text or email.' });
     } catch {
       setNotice({ ok: false, text: 'Couldn’t get your invite link. Check your connection and try again.' });

@@ -6,15 +6,14 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { useMembers } from '@/hooks/useMembers';
-import { useCurrentFamily, useCurrentMember } from '@/navigation/CurrentMemberContext';
+import { useFamilyStore } from '@/state/FamilyProvider';
 import type { RootStackParamList } from '@/navigation/RootNavigator';
 import MembersSheet from '@/components/settings/MembersSheet';
+import RenameFamilySheet from '@/components/settings/RenameFamilySheet';
 import { DeviceOnlyNote, ProfileCard, SecureFamilyBanner, SettingsGroup, SettingsRow } from '@/components/settings/SettingsParts';
 import { featureFlags } from '@/config/featureFlags';
 import { LEGAL, SUPPORT_EMAIL_IS_PLACEHOLDER, supportMailto } from '@/config/legal';
-import { fetchCurrentInviteToken } from '@/services/familyInvite';
-import { trackEvent } from '@/services/analytics';
-import { shareInvite } from '@/utils/inviteLink';
+import { shareLiveInvite } from '@/services/familyInvite';
 import { colors, font, space, MIN_TAP } from '@/theme/tokens';
 import type { Member } from '@/types/database';
 
@@ -55,16 +54,17 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
 export default function SettingsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  // Context, not useFamily(): RootNavigator already holds both, and
-  // useFamily() would re-fetch from Supabase every time Settings opens.
-  const family = useCurrentFamily();
-  const currentMember = useCurrentMember();
+  // The shared family store (slice 7): no fetch when Settings opens, and
+  // a rename here shows on the Tree header and everywhere else at once.
+  const { family, currentMember, renameFamily, syncInviteToken } = useFamilyStore();
   const { members } = useMembers(family?.id);
   const version = Constants.expoConfig?.version ?? '';
 
   const [membersOpen, setMembersOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [inviteNotice, setInviteNotice] = useState<Notice>(null);
+  // One line under the Family group: invite or rename feedback.
+  const [familyNotice, setFamilyNotice] = useState<Notice>(null);
   // Member picked in the sheet, opened once the sheet has slid away.
   const pendingMember = useRef<Member | null>(null);
 
@@ -105,14 +105,14 @@ export default function SettingsScreen() {
   const handleShareInvite = async () => {
     if (!family || sharing) return;
     setSharing(true);
-    setInviteNotice(null);
+    setFamilyNotice(null);
     try {
-      const token = await fetchCurrentInviteToken(family.id);
-      void trackEvent('invite_opened', { source: 'settings' }, family.id).catch(() => undefined);
-      const result = await shareInvite(token);
-      if (result === 'copied') setInviteNotice({ kind: 'ok', text: 'Invite link copied — paste it into a message or email.' });
+      // Live token read on tap (it may have been reset on another phone);
+      // what is read also updates the shared store.
+      const result = await shareLiveInvite(family.id, 'settings', syncInviteToken);
+      if (result === 'copied') setFamilyNotice({ kind: 'ok', text: 'Invite link copied — paste it into a message or email.' });
     } catch {
-      setInviteNotice({ kind: 'error', text: 'Couldn’t get your invite link. Check your connection and try again.' });
+      setFamilyNotice({ kind: 'error', text: 'Couldn’t get your invite link. Check your connection and try again.' });
     } finally {
       setSharing(false);
     }
@@ -173,14 +173,23 @@ export default function SettingsScreen() {
             onPress={() => void handleShareInvite()}
             accessibilityHint="Opens the share sheet with your family's invite link"
           />
-          <SettingsRow label="Family name" value={familyName} trailing="none" last />
+          <SettingsRow
+            label="Family name"
+            value={familyName}
+            onPress={() => {
+              setFamilyNotice(null);
+              setRenameOpen(true);
+            }}
+            accessibilityHint="Rename your family"
+            last
+          />
         </SettingsGroup>
-        {inviteNotice ? (
+        {familyNotice ? (
           <Text
-            style={[styles.notice, inviteNotice.kind === 'error' && styles.noticeError]}
+            style={[styles.notice, familyNotice.kind === 'error' && styles.noticeError]}
             accessibilityRole="alert"
           >
-            {inviteNotice.text}
+            {familyNotice.text}
           </Text>
         ) : null}
 
@@ -219,6 +228,16 @@ export default function SettingsScreen() {
 
         <Text style={styles.version}>{LEGAL.appName}{version ? ` · version ${version}` : ''}</Text>
       </ScrollView>
+
+      <RenameFamilySheet
+        visible={renameOpen}
+        currentName={familyName}
+        onClose={() => setRenameOpen(false)}
+        onSave={async (name) => {
+          const saved = await renameFamily(name);
+          setFamilyNotice({ kind: 'ok', text: `Family name saved — your tree now says “${saved.name}”.` });
+        }}
+      />
 
       <MembersSheet
         visible={membersOpen}
